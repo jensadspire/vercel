@@ -119,6 +119,15 @@ export default async function handler(req, res) {
         assetUri:    body.assetUri    || (existing && existing.assetUri)    || null,
         characterId: body.characterId || (existing && existing.characterId) || null,
 
+        // Lifestyle Scene constant (api/scenes.js) — the locked "world" for the whole sequence.
+        // sceneId = "family:variation" (e.g. "city:copenhagen"); tightness = locked|consistent|exploratory;
+        // sceneAnchor/scenePool are snapshots so an old template's look survives later library edits.
+        sceneId:        str(body.sceneId, 120)        || (existing && existing.sceneId)        || null,
+        sceneTightness: str(body.sceneTightness, 20)  || (existing && existing.sceneTightness) || null,
+        sceneSeason:    str(body.sceneSeason, 20)     || (existing && existing.sceneSeason)    || null,
+        sceneAnchor:    str(body.sceneAnchor, 2000)   || (existing && existing.sceneAnchor)    || null,
+        scenePool:      Array.isArray(body.scenePool) ? body.scenePool.slice(0, 12).map(function (s) { return String(s).slice(0, 200); }) : ((existing && existing.scenePool) || []),
+
         // the ad formula
         prompt:  str(body.prompt, 5000) || (existing && existing.prompt) || '',
         garmentUrls: garments,
