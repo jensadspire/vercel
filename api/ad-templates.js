@@ -127,6 +127,9 @@ export default async function handler(req, res) {
         sceneSeason:    str(body.sceneSeason, 20)     || (existing && existing.sceneSeason)    || null,
         sceneAnchor:    str(body.sceneAnchor, 2000)   || (existing && existing.sceneAnchor)    || null,
         scenePool:      Array.isArray(body.scenePool) ? body.scenePool.slice(0, 12).map(function (s) { return String(s).slice(0, 200); }) : ((existing && existing.scenePool) || []),
+        sceneArea:      str(body.sceneArea, 40)       || (existing && existing.sceneArea)      || null,
+        sceneTime:      str(body.sceneTime, 20)       || (existing && existing.sceneTime)      || null,
+        sceneDensity:   str(body.sceneDensity, 20)    || (existing && existing.sceneDensity)   || null,
 
         // the ad formula
         prompt:  str(body.prompt, 5000) || (existing && existing.prompt) || '',
