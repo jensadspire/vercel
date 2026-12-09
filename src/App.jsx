@@ -4157,6 +4157,21 @@ function RSAStudio() {
   const [seqPersonaOpen, setSeqPersonaOpen] = useState(false);
   const [seqMarket, setSeqMarket] = useState('auto');
   const [seqInteraction, setSeqInteraction] = useState('auto');
+  // Lifestyle Scene constant (api/scenes.js) — the locked "world" the sequence lives in.
+  const [seqScene, setSeqScene] = useState(null);                           // { sceneId, label } | null
+  const [seqSceneTightness, setSeqSceneTightness] = useState('consistent'); // locked | consistent | exploratory
+  const [seqSceneLib, setSeqSceneLib] = useState(null);                     // cached /api/scenes "list"
+  const loadSceneLib = async () => {
+    if (seqSceneLib) return seqSceneLib;
+    try { const d = await fetch('/api/scenes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'list' }) }).then(r => r.json()); if (d && d.ok) { setSeqSceneLib(d); return d; } } catch (_) {}
+    return null;
+  };
+  // Per-clip scene clauses (anchor + level-controlled beat) for N clips; null when no scene is set.
+  const resolveSceneClauses = async (clips) => {
+    if (!seqScene || !seqScene.sceneId) return null;
+    try { const d = await fetch('/api/scenes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'resolve', sceneId: seqScene.sceneId, tightness: seqSceneTightness, clips: clips }) }).then(r => r.json()); if (d && d.ok && Array.isArray(d.clauses)) return d.clauses; } catch (_) {}
+    return null;
+  };
   const [seqAutoBusy, setSeqAutoBusy] = useState(null);   // null | shot index | -1 (all)
   const [seqLastWriteKey, setSeqLastWriteKey] = useState(null); // settings snapshot at last Auto-write (stale nudge)
   const [seqShotMeta, setSeqShotMeta] = useState([]);      // per-shot { market, interactionMode } from the generator
@@ -4429,17 +4444,18 @@ function RSAStudio() {
     const api = eng === 'veo' ? '/api/veo' : eng === 'runway' ? '/api/runway' : '/api/kling';
     const lang = (pageMeta && pageMeta.language) || 'English';
     const IDENTITY = " Keep the exact same person as the reference image throughout — identical face, hairstyle, hair colour, skin tone, age and body. Do not restyle, replace or re-age them. End the clip on a clear, well-lit, front-facing shot of that same person's face.";
-    const mkBody = function (prompt) {
-      const full = prompt + IDENTITY;
+    const mkBody = function (prompt, sceneClause) {
+      const full = prompt + (sceneClause || '') + IDENTITY;
       return eng === 'runway' ? { imageUrl: modelImage, prompt: full, duration: 10, language: lang, brand: '', overlayIntro: '', overlayOutro: '' }
         : eng === 'veo' ? { imageUrl: modelImage, prompt: full, language: lang, audio: false }
         : { imageUrl: modelImage, storyboard: full, prompt: full, language: lang, brand: '', logoUrl: null, overlayIntro: '', overlayOutro: '' };
     };
+    const sceneClauses = await resolveSceneClauses(shots.length);
     setSeqResults(shots.map(function (p) { return { prompt: p, status: 'running', videoUrl: '' }; }));
     setTimeout(function () { try { if (seqResultsRef.current) seqResultsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {} }, 60);
     try {
-      const creates = await Promise.all(shots.map(function (p) {
-        return fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mkBody(p)) }).then(r => r.json()).then(function (d) {
+      const creates = await Promise.all(shots.map(function (p, i) {
+        return fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mkBody(p, sceneClauses && sceneClauses[i])) }).then(r => r.json()).then(function (d) {
           return { videoUrl: d.videoUrl || null, pollId: d.taskId || d.requestId || null, pollKey: d.taskId ? 'taskId' : 'requestId' };
         }).catch(function () { return { videoUrl: null, pollId: null, pollKey: 'taskId' }; });
       }));
@@ -4477,11 +4493,12 @@ function RSAStudio() {
     if (!shots.length) { setSeqErr('Could not write a storyboard — please try again.'); return; }
     setSeqBusy(true); setSeqErr(''); setSeqMsg('');
     const refs = [seqPersona.seedanceAssetUri].concat(seqProductUrl.trim() ? [seqProductUrl.trim()] : []);
+    const sceneClauses = await resolveSceneClauses(shots.length);
     setSeqResults(shots.map(function (p) { return { prompt: p, status: 'running', videoUrl: '' }; }));
     setTimeout(function () { try { if (seqResultsRef.current) seqResultsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {} }, 60);
     try {
-      const tasks = await Promise.all(shots.map(function (p) {
-        return fetch('/api/seedance-byteplus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create', imageUrls: refs, prompt: p, ratio: seqRatio, duration: seqDuration }) }).then(r => r.json()).then(function (d) { return d.taskId || null; });
+      const tasks = await Promise.all(shots.map(function (p, i) {
+        return fetch('/api/seedance-byteplus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create', imageUrls: refs, prompt: p + ((sceneClauses && sceneClauses[i]) ? sceneClauses[i] : ''), ratio: seqRatio, duration: seqDuration }) }).then(r => r.json()).then(function (d) { return d.taskId || null; });
       }));
       let done = false, tries = 0, lastPolled = [];
       while (!done && tries < 80) {
@@ -4514,7 +4531,7 @@ function RSAStudio() {
     try {
       const firstVid = (typeof videoUrlOverride === 'string' ? videoUrlOverride : null) || (seqResults.find(function (r) { return r.videoUrl; }) || {}).videoUrl || seqLeadVideo || null;
       const _leadName = seqNoPersona ? 'Model-image sequence' : (seqPersona.name ? (seqPersona.name + ' — sequence') : 'Ad template');
-      const body = { action: 'save', id: seqLeadId || undefined, name: seqName.trim() || _leadName, assetUri: seqNoPersona ? null : seqPersona.seedanceAssetUri, characterId: seqNoPersona ? ('none-lane:' + (seqNoneEngine || 'kling')) : (seqPersona.id || null), prompt: shots[0], shots: shots, garmentUrls: seqProductUrl.trim() ? [seqProductUrl.trim()] : [], landingUrl: String(seqOriginUrl || '').trim() || null, origin: (seqOriginMeta || seqOriginSnap) ? { meta: seqOriginMeta, url: String(seqOriginUrl || '').trim() || null, snap: seqOriginSnap } : null, ratio: seqRatio, duration: seqDuration, engine: seqNoPersona ? (seqNoneEngine || 'kling') : 'seedance-byteplus', thumbnailUrl: seqNoPersona ? (seqProductUrl.trim() || null) : (seqPersona.thumbnailUrl || seqPersona.seedImageUrl || null), lastVideoUrl: firstVid, shotObjectives: shotObjectives, promo: seqPromo };
+      const body = { action: 'save', id: seqLeadId || undefined, name: seqName.trim() || _leadName, assetUri: seqNoPersona ? null : seqPersona.seedanceAssetUri, characterId: seqNoPersona ? ('none-lane:' + (seqNoneEngine || 'kling')) : (seqPersona.id || null), prompt: shots[0], shots: shots, garmentUrls: seqProductUrl.trim() ? [seqProductUrl.trim()] : [], landingUrl: String(seqOriginUrl || '').trim() || null, origin: (seqOriginMeta || seqOriginSnap) ? { meta: seqOriginMeta, url: String(seqOriginUrl || '').trim() || null, snap: seqOriginSnap } : null, ratio: seqRatio, duration: seqDuration, engine: seqNoPersona ? (seqNoneEngine || 'kling') : 'seedance-byteplus', thumbnailUrl: seqNoPersona ? (seqProductUrl.trim() || null) : (seqPersona.thumbnailUrl || seqPersona.seedImageUrl || null), lastVideoUrl: firstVid, shotObjectives: shotObjectives, promo: seqPromo, sceneId: (seqScene && seqScene.sceneId) || null, sceneTightness: seqSceneTightness };
       const d = await fetch('/api/ad-templates', { method: 'POST', headers: await charAuthHeaders(), body: JSON.stringify(body) }).then(r => r.json());
       if (d && d.template) { if (seqTemplates !== null) loadSeqTemplates(); setSeqSaveOpen(false); loadSeqTemplate(d.template, { keepOrigin: true }); try { if (d.template.id && (seqOriginMeta || seqOriginSnap)) localStorage.setItem('seq:origin:' + d.template.id, JSON.stringify({ meta: seqOriginMeta, url: seqOriginUrl, snap: seqOriginSnap })); } catch (_) {} setSeqMsg(d.updated ? '✓ Lead updated.' : '✓ Lead saved — add the next ad with the + button.'); }
       else { setSeqErr(d && d.error ? ('Save failed: ' + d.error) : 'Save failed'); }
@@ -4551,6 +4568,7 @@ function RSAStudio() {
     setSeqActiveAd(null); setSeqSequenceAds([]); if (t.id) loadSequenceAds(t.id);
     setSeqProductUrl((t.garmentUrls && t.garmentUrls[0]) || '');
     setSeqRatio(t.ratio || '9:16'); setSeqDuration(t.duration || 10);
+    setSeqScene(t.sceneId ? { sceneId: t.sceneId, label: t.sceneLabel || t.sceneId } : null); setSeqSceneTightness(t.sceneTightness || 'consistent');
     setSeqName(t.name || ''); setSeqResults([]); setSeqMsg('Loaded — adjust and regenerate.'); setSeqErr('');
     try { localStorage.setItem('seq:lastLead:' + (organization ? organization.id : (user?.id || '_')), JSON.stringify(t)); } catch (_) {} setSeqLastLead(t);
     try {
@@ -4609,7 +4627,7 @@ function RSAStudio() {
     if (it.id) { (async () => { try { const _res = await fetch('/api/creatives', { method: 'POST', headers: await vaultHeaders(), body: JSON.stringify({ action: 'get', id: it.id }) }); const _data = await _res.json().catch(() => ({})); if (_data && _data.creative) { const _o = rebuildFromCreative(_data.creative); setSeqOriginSnap(_o || null); setSeqOriginMeta((_o && _o.metaResult) || null); setSeqOriginUrl((_o && _o.url) || it.productUrl || ''); } } catch (_) {} })(); }
     const prod = it.productTitle ? (it.productTitle + ' ') : '';
     setSeqShots(['The woman from Image 1, wearing the ' + prod + 'product shown in Image 2, in a bright modern setting, turning to the camera with a relaxed, natural smile. Keep her face exactly as in Image 1. No on-screen text or captions or watermarks.']);
-    setSeqShotObjectives(['awareness']); setSeqPromo(false); setSeqShotMeta([]); setSeqLeadVideo(null); setSeqLeadId(null); setSeqBuildNext(false); setSeqSequenceAds([]); setSeqActiveAd(null);
+    setSeqShotObjectives(['awareness']); setSeqPromo(false); setSeqScene(null); setSeqSceneTightness('consistent'); setSeqShotMeta([]); setSeqLeadVideo(null); setSeqLeadId(null); setSeqBuildNext(false); setSeqSequenceAds([]); setSeqActiveAd(null);
     setSeqResults([]); setSeqMsg(''); setSeqErr('');
     setSeqName(it.productTitle ? (it.productTitle + ' — persona') : '');
     setSeqPersona(null); setSeqNoPersona(false);
@@ -7237,8 +7255,9 @@ STRICT rules:
                   { id: 'objective', label: 'Objective', value: seqObjMeta(curObjective).label, img: null, color: seqObjMeta(curObjective).color },
                   { id: 'market', label: 'Market', value: marketLabel, img: null, color: null },
                   { id: 'interaction', label: 'Interaction', value: interactionLabel, img: null, color: null },
+                  ...(seqBuildNext ? [] : [{ id: 'scene', label: 'Scene', value: seqScene ? (seqScene.label || 'Set') : 'None', img: null, color: null }]),
                 ];
-                const toggle = (id) => setSeqSelector(seqSelector === id ? null : id);
+                const toggle = (id) => { if (id === 'scene' && !seqSceneLib) loadSceneLib(); setSeqSelector(seqSelector === id ? null : id); };
                 const boxBase = { cursor: "pointer", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.03)" };
                 const boxOn = { border: "2px solid #f59e0b", background: "rgba(245,158,11,0.12)" };
                 return (
@@ -7333,6 +7352,40 @@ STRICT rules:
                             </div>
                           );
                         }) : null}
+                        {seqSelector === 'scene' ? (function () {
+                          const _fam = (seqSceneLib && seqSceneLib.families && seqSceneLib.families[0]) || null;
+                          const _vars = _fam ? _fam.variations : [];
+                          const _LEVELS = [{ id: 'locked', label: 'Locked', hint: 'Same spot' }, { id: 'consistent', label: 'Consistent', hint: 'Same setting' }, { id: 'exploratory', label: 'Exploratory', hint: 'Roam the city' }];
+                          return (
+                            <>
+                              {!_fam ? <div style={{ flexBasis: "100%", textAlign: "center", fontSize: 11, color: "#9db0c7", padding: "8px 4px" }}>Loading scenes…</div> : null}
+                              {_vars.map(function (v) {
+                                const on = seqScene && seqScene.sceneId === v.id;
+                                return (
+                                  <div key={v.id} onClick={() => setSeqScene(on ? null : { sceneId: v.id, label: v.label })} style={{ ...boxBase, ...(on ? boxOn : {}), width: 108, padding: "14px 8px", textAlign: "center" }}>
+                                    <div style={{ fontSize: 12, fontWeight: 800, color: on ? "#fbbf24" : "#e2e8f0" }}>{v.label}</div>
+                                  </div>
+                                );
+                              })}
+                              {seqScene ? (
+                                <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, marginTop: 4 }}>
+                                  <div style={{ fontSize: 9.5, color: "#8ea2b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Consistency · how tightly the scene holds</div>
+                                  <div style={{ display: "flex", gap: 8 }}>
+                                    {_LEVELS.map(function (L) {
+                                      const on = seqSceneTightness === L.id;
+                                      return (
+                                        <button key={L.id} onClick={() => setSeqSceneTightness(L.id)} title={L.hint} style={{ padding: "8px 12px", borderRadius: 10, cursor: "pointer", fontWeight: 800, border: on ? "2px solid #f59e0b" : "1px solid rgba(255,255,255,0.18)", background: on ? "rgba(245,158,11,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#fbbf24" : "#c7d2e0", textAlign: "center" }}>
+                                          <span style={{ display: "block", fontSize: 11.5 }}>{L.label}</span>
+                                          <span style={{ display: "block", fontSize: 8.5, fontWeight: 600, color: "#8ea2b8", marginTop: 2 }}>{L.hint}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ) : null}
+                            </>
+                          );
+                        })() : null}
                       </div>
                     ) : null}
                   </div>
