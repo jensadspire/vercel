@@ -47,11 +47,45 @@ const SCENE_FAMILIES = {
       "a café terrace", "a leafy city park", "a riverside promenade",
     ],
     variations: {
-      copenhagen: { label: "Copenhagen", anchor: "a Copenhagen setting — pastel townhouse facades, cobblestoned streets, cyclists and cool, even Nordic daylight" },
-      nyc:        { label: "New York",   anchor: "a New York City setting — brownstone facades, wide avenues, yellow-cab traffic and tall glass towers under bright directional daylight" },
-      london:     { label: "London",     anchor: "a London setting — Georgian terraces, red-brick streets, black cabs and soft grey-blue daylight" },
-      paris:      { label: "Paris",      anchor: "a Paris setting — Haussmann stone facades, café awnings, wrought-iron balconies and warm afternoon light" },
-      tokyo:      { label: "Tokyo",      anchor: "a Tokyo setting — clean pavements, layered signage, modern-meets-traditional streets and soft overcast light" },
+      copenhagen: {
+        label: "Copenhagen",
+        anchor: "a Copenhagen setting — pastel townhouse facades, cobblestoned streets, cyclists",
+        light: " and cool, even Nordic daylight",
+        areas: {}, // TODO(jens): map districts / landmarks (e.g. Nyhavn, Strøget, Christianshavn)
+      },
+      nyc: {
+        label: "New York",
+        anchor: "a New York City setting — brownstone facades, wide avenues, yellow-cab traffic and tall glass towers",
+        light: " under bright directional daylight",
+        areas: {
+          soho:        { label: "SoHo",            phrase: ", specifically SoHo — cast-iron facades, cobbled streets and boutique storefronts" },
+          midtown:     { label: "Midtown",         phrase: ", specifically Midtown — towering glass skyscrapers and wide, busy avenues" },
+          fidi:        { label: "Financial Dist.", phrase: ", specifically the Financial District — narrow streets between tall historic and modern towers" },
+          brooklyn:    { label: "Brooklyn",        phrase: ", specifically a Brooklyn brownstone neighbourhood — tree-lined stoops and low-rise rowhouses" },
+          centralpark: { label: "Central Park",    phrase: ", specifically the edge of Central Park — greenery meeting the Manhattan skyline" },
+          flatiron:    { label: "Flatiron",        phrase: ", by the Flatiron Building — the iconic wedge-shaped landmark" },
+          timessquare: { label: "Times Square",    phrase: ", at Times Square — bright billboards and dense, bustling crowds" },
+          highline:    { label: "High Line",       phrase: ", on the High Line — the elevated park running above the streets" },
+        },
+      },
+      london: {
+        label: "London",
+        anchor: "a London setting — Georgian terraces, red-brick streets, black cabs",
+        light: " and soft grey-blue daylight",
+        areas: {}, // TODO(jens): Notting Hill, Shoreditch, Soho, South Bank, Mayfair …
+      },
+      paris: {
+        label: "Paris",
+        anchor: "a Paris setting — Haussmann stone facades, café awnings, wrought-iron balconies",
+        light: " and warm afternoon light",
+        areas: {}, // TODO(jens): Le Marais, Montmartre, Saint-Germain, Eiffel / Trocadéro …
+      },
+      tokyo: {
+        label: "Tokyo",
+        anchor: "a Tokyo setting — clean pavements, layered signage, modern-meets-traditional streets",
+        light: " and soft overcast light",
+        areas: {}, // TODO(jens): Shibuya, Ginza, Shimokitazawa, Asakusa …
+      },
     },
   },
 };
@@ -64,6 +98,20 @@ const SEASONS = {
   winter: " in winter, with bare trees, crisp cold light and muted tones",
 };
 
+// Optional TIME-OF-DAY modifier — overrides the variation's default `light` when set.
+const TIMES = [
+  { id: "day",    label: "Day",         phrase: " in clear, bright daytime light" },
+  { id: "golden", label: "Golden hour", phrase: " at golden hour, with warm, low sunlight and long shadows" },
+  { id: "blue",   label: "Blue hour",   phrase: " at blue hour / dusk, with a deep blue sky and lit windows" },
+  { id: "night",  label: "Night",       phrase: " at night, lit by street lamps, shopfronts and signage" },
+];
+
+// Optional DENSITY / solitude modifier — how busy the street reads.
+const DENSITY = [
+  { id: "busy",  label: "Busy",  phrase: ", on a busy, crowded street with passers-by and traffic" },
+  { id: "quiet", label: "Quiet", phrase: ", on a quiet, near-empty street with only a few people around" },
+];
+
 function parseSceneId(sceneId) {
   const [family, variation] = String(sceneId || "").split(":");
   const fam = SCENE_FAMILIES[family];
@@ -75,15 +123,22 @@ function parseSceneId(sceneId) {
 
 // Build the anchor + per-clip beats + ready-to-append clauses for a sequence.
 // clips = number of ads in the sequence (default 5). tightness ∈ locked|consistent|exploratory.
-function resolveSceneClause({ sceneId, tightness, clips, season } = {}) {
+function resolveSceneClause({ sceneId, tightness, clips, season, area, timeOfDay, density } = {}) {
   const parsed = parseSceneId(sceneId);
   if (!parsed) return { ok: false };
   const { fam, v, variation } = parsed;
   const n = Math.max(1, Math.min(Number(clips) || 5, 12));
   const level = ["locked", "consistent", "exploratory"].includes(tightness) ? tightness : "consistent";
   const geoLabel = v.label;
+  // Anchor-level modifiers — all constant across the sequence (they describe the fixed world).
+  const areaObj = (v.areas && area && v.areas[area]) || null;
+  const timeObj = TIMES.find((t) => t.id === timeOfDay) || null;
+  const densityObj = DENSITY.find((d) => d.id === density) || null;
+  const areaText = areaObj ? areaObj.phrase : "";
+  const lightText = timeObj ? timeObj.phrase : (v.light || "");
   const seasonText = SEASONS[season] || "";
-  const anchor = v.anchor + seasonText;
+  const densityText = densityObj ? densityObj.phrase : "";
+  const anchor = v.anchor + areaText + lightText + seasonText + densityText;
 
   const LOCK = " The overall scene setting stays consistent across every clip in the sequence — it is unmistakably the same place throughout.";
 
@@ -102,7 +157,11 @@ function resolveSceneClause({ sceneId, tightness, clips, season } = {}) {
   }
 
   const clauses = beats.map((b) => " The scene takes place in " + anchor + "." + b + LOCK);
-  return { ok: true, sceneId, family: parsed.family, variation, geoLabel, tightness: level, season: season || null, anchor, beats, clauses };
+  return {
+    ok: true, sceneId, family: parsed.family, variation, geoLabel, tightness: level,
+    area: areaObj ? area : null, timeOfDay: timeObj ? timeObj.id : null, density: densityObj ? densityObj.id : null,
+    season: season || null, anchor, beats, clauses,
+  };
 }
 
 export default async function handler(req, res) {
@@ -122,12 +181,18 @@ export default async function handler(req, res) {
         id: key,
         label: fam.label,
         pool: fam.pool,
-        variations: Object.entries(fam.variations).map(([vk, v]) => ({ id: key + ":" + vk, label: v.label })),
+        variations: Object.entries(fam.variations).map(([vk, v]) => ({
+          id: key + ":" + vk,
+          label: v.label,
+          areas: v.areas ? Object.entries(v.areas).map(([ak, a]) => ({ id: ak, label: a.label })) : [],
+        })),
       }));
       return res.status(200).json({
         ok: true,
         families,
         seasons: Object.keys(SEASONS),
+        times: TIMES.map((t) => ({ id: t.id, label: t.label })),
+        densities: DENSITY.map((d) => ({ id: d.id, label: d.label })),
         levels: ["locked", "consistent", "exploratory"],
         defaultLevel: "consistent",
         eligibleVerticals: ELIGIBLE_VERTICALS,
@@ -140,6 +205,9 @@ export default async function handler(req, res) {
         tightness: body.tightness,
         clips: body.clips,
         season: body.season,
+        area: body.area,
+        timeOfDay: body.timeOfDay,
+        density: body.density,
       });
       return res.status(200).json(out);
     }
