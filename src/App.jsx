@@ -4389,6 +4389,7 @@ function RSAStudio() {
       market: seqMarket === 'auto' ? undefined : seqMarket,
       interactionMode: seqInteraction === 'auto' ? undefined : seqInteraction,
       promo: seqPromo, ratio: seqRatio,
+      sceneLabel: (seqScene && seqScene.label) || undefined,
     };
   };
   const autoWriteShot = async (i) => {
@@ -4414,7 +4415,7 @@ function RSAStudio() {
       const ns = seqShots.slice(); const nm = seqShotMeta.slice();
       results.forEach(function (d, i) { if (d && d.shot && d.shot.prompt) { ns[i] = d.shot.prompt; nm[i] = { market: d.shot.market, interactionMode: d.shot.interactionMode }; } });
       setSeqShots(ns); setSeqShotMeta(nm);
-      setSeqLastWriteKey(seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0'));
+      setSeqLastWriteKey(seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0') + '|' + ((seqScene && seqScene.sceneId) || ''));
       return ns;
     } catch (_) { setSeqErr('Auto-write failed — please try again.'); return seqShots.slice(); }
     finally { setSeqAutoBusy(null); }
@@ -7255,13 +7256,68 @@ STRICT rules:
                   { id: 'objective', label: 'Objective', value: seqObjMeta(curObjective).label, img: null, color: seqObjMeta(curObjective).color },
                   { id: 'market', label: 'Market', value: marketLabel, img: null, color: null },
                   { id: 'interaction', label: 'Interaction', value: interactionLabel, img: null, color: null },
-                  { id: 'scene', label: 'Scene', value: seqScene ? (seqScene.label || 'Set') : 'None', img: null, color: null },
                 ];
                 const toggle = (id) => { if (id === 'scene' && !seqSceneLib) loadSceneLib(); setSeqSelector(seqSelector === id ? null : id); };
                 const boxBase = { cursor: "pointer", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.03)" };
                 const boxOn = { border: "2px solid #f59e0b", background: "rgba(245,158,11,0.12)" };
                 return (
                   <div style={{ marginBottom: 16 }}>
+                    {/* Sequence-level tier — the scene is one world shared by every clip */}
+                    <div style={{ marginBottom: 14, padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(139,92,246,0.35)", background: "rgba(139,92,246,0.06)" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 9, fontWeight: 800, color: "#c4b5fd", textTransform: "uppercase", letterSpacing: "0.06em" }}>Scene · one world, every clip</span>
+                        {(function () {
+                          const open = seqSelector === 'scene';
+                          return (
+                            <button onClick={() => toggle('scene')} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 14px", borderRadius: 12, cursor: "pointer", border: open ? "1px solid rgba(139,92,246,0.7)" : "1px solid rgba(255,255,255,0.16)", background: open ? "rgba(139,92,246,0.14)" : "rgba(255,255,255,0.03)", color: "#e2e8f0" }}>
+                              <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.15 }}>
+                                <span style={{ color: "#8ea2b8", fontWeight: 800, fontSize: 8.5, textTransform: "uppercase", letterSpacing: "0.04em" }}>Scene</span>
+                                <span style={{ color: "#e2e8f0", fontWeight: 800, fontSize: 12 }}>{seqScene ? (seqScene.label || 'Set') : 'None'}</span>
+                              </span>
+                              <span style={{ marginLeft: 2, width: 20, height: 20, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 900, lineHeight: 1, color: open ? "#140b2e" : "#c4b5fd", background: open ? "#8b5cf6" : "rgba(139,92,246,0.22)" }}>{open ? "–" : "+"}</span>
+                            </button>
+                          );
+                        })()}
+                      </div>
+                      {seqSelector === 'scene' ? (
+                        <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
+                          {(function () {
+                            const _fam = (seqSceneLib && seqSceneLib.families && seqSceneLib.families[0]) || null;
+                            const _vars = _fam ? _fam.variations : [];
+                            const _LEVELS = [{ id: 'locked', label: 'Locked', hint: 'Same spot' }, { id: 'consistent', label: 'Consistent', hint: 'Same setting' }, { id: 'exploratory', label: 'Exploratory', hint: 'Roam the city' }];
+                            return (
+                              <>
+                                {!_fam ? <div style={{ flexBasis: "100%", textAlign: "center", fontSize: 11, color: "#9db0c7", padding: "8px 4px" }}>Loading scenes…</div> : null}
+                                {_vars.map(function (v) {
+                                  const on = seqScene && seqScene.sceneId === v.id;
+                                  return (
+                                    <div key={v.id} onClick={() => setSeqScene(on ? null : { sceneId: v.id, label: v.label })} style={{ ...boxBase, ...(on ? boxOn : {}), width: 108, padding: "14px 8px", textAlign: "center" }}>
+                                      <div style={{ fontSize: 12, fontWeight: 800, color: on ? "#fbbf24" : "#e2e8f0" }}>{v.label}</div>
+                                    </div>
+                                  );
+                                })}
+                                {seqScene ? (
+                                  <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, marginTop: 4 }}>
+                                    <div style={{ fontSize: 9.5, color: "#8ea2b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Consistency · how tightly the scene holds</div>
+                                    <div style={{ display: "flex", gap: 8 }}>
+                                      {_LEVELS.map(function (L) {
+                                        const on = seqSceneTightness === L.id;
+                                        return (
+                                          <button key={L.id} onClick={() => setSeqSceneTightness(L.id)} title={L.hint} style={{ padding: "8px 12px", borderRadius: 10, cursor: "pointer", fontWeight: 800, border: on ? "2px solid #f59e0b" : "1px solid rgba(255,255,255,0.18)", background: on ? "rgba(245,158,11,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#fbbf24" : "#c7d2e0", textAlign: "center" }}>
+                                            <span style={{ display: "block", fontSize: 11.5 }}>{L.label}</span>
+                                            <span style={{ display: "block", fontSize: 8.5, fontWeight: 600, color: "#8ea2b8", marginTop: 2 }}>{L.hint}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                ) : null}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      ) : null}
+                    </div>
                     <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 8 }}>
                       {pills.map(function (p) {
                         const open = seqSelector === p.id;
@@ -7285,7 +7341,7 @@ STRICT rules:
                         <span style={{ marginLeft: 2, width: 20, height: 20, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 900, lineHeight: 1, color: seqPromo ? "white" : "#f472b6", background: seqPromo ? "#ec4899" : "rgba(236,72,153,0.18)" }}>⍟</span>
                       </button>
                     </div>
-                    {seqSelector ? (
+                    {(seqSelector && seqSelector !== 'scene') ? (
                       <div style={{ marginTop: 12, padding: 12, borderRadius: 12, border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.02)", display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
                         {seqSelector === 'persona' ? (
                           <>
@@ -7352,40 +7408,6 @@ STRICT rules:
                             </div>
                           );
                         }) : null}
-                        {seqSelector === 'scene' ? (function () {
-                          const _fam = (seqSceneLib && seqSceneLib.families && seqSceneLib.families[0]) || null;
-                          const _vars = _fam ? _fam.variations : [];
-                          const _LEVELS = [{ id: 'locked', label: 'Locked', hint: 'Same spot' }, { id: 'consistent', label: 'Consistent', hint: 'Same setting' }, { id: 'exploratory', label: 'Exploratory', hint: 'Roam the city' }];
-                          return (
-                            <>
-                              {!_fam ? <div style={{ flexBasis: "100%", textAlign: "center", fontSize: 11, color: "#9db0c7", padding: "8px 4px" }}>Loading scenes…</div> : null}
-                              {_vars.map(function (v) {
-                                const on = seqScene && seqScene.sceneId === v.id;
-                                return (
-                                  <div key={v.id} onClick={() => setSeqScene(on ? null : { sceneId: v.id, label: v.label })} style={{ ...boxBase, ...(on ? boxOn : {}), width: 108, padding: "14px 8px", textAlign: "center" }}>
-                                    <div style={{ fontSize: 12, fontWeight: 800, color: on ? "#fbbf24" : "#e2e8f0" }}>{v.label}</div>
-                                  </div>
-                                );
-                              })}
-                              {seqScene ? (
-                                <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, marginTop: 4 }}>
-                                  <div style={{ fontSize: 9.5, color: "#8ea2b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Consistency · how tightly the scene holds</div>
-                                  <div style={{ display: "flex", gap: 8 }}>
-                                    {_LEVELS.map(function (L) {
-                                      const on = seqSceneTightness === L.id;
-                                      return (
-                                        <button key={L.id} onClick={() => setSeqSceneTightness(L.id)} title={L.hint} style={{ padding: "8px 12px", borderRadius: 10, cursor: "pointer", fontWeight: 800, border: on ? "2px solid #f59e0b" : "1px solid rgba(255,255,255,0.18)", background: on ? "rgba(245,158,11,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#fbbf24" : "#c7d2e0", textAlign: "center" }}>
-                                          <span style={{ display: "block", fontSize: 11.5 }}>{L.label}</span>
-                                          <span style={{ display: "block", fontSize: 8.5, fontWeight: 600, color: "#8ea2b8", marginTop: 2 }}>{L.hint}</span>
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              ) : null}
-                            </>
-                          );
-                        })() : null}
                       </div>
                     ) : null}
                   </div>
@@ -7409,7 +7431,7 @@ STRICT rules:
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                 <span style={{ fontSize: 11, fontWeight: 800, color: "#fbbf24", textTransform: "uppercase", letterSpacing: "0.05em" }}>Storyboard <span style={{ color: "#5a6b80", fontWeight: 600 }}>· one clip each</span></span>
                 {(() => {
-                  const _curKey = seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0');
+                  const _curKey = seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0') + '|' + ((seqScene && seqScene.sceneId) || '');
                   const _stale = seqLastWriteKey !== null && seqLastWriteKey !== _curKey && seqShots.some(function (s) { return String(s || '').trim(); });
                   return <button onClick={autoWriteAll} disabled={seqAutoBusy !== null} title={_stale ? "Settings changed since the last write — re-write the storyboard to match" : "Auto-write every clip from its objective"} style={{ padding: "5px 12px", fontSize: 10.5, fontWeight: 800, borderRadius: 7, border: "none", cursor: seqAutoBusy !== null ? "default" : "pointer", background: seqAutoBusy !== null ? "rgba(139,92,246,0.4)" : (_stale ? "linear-gradient(135deg,#f59e0b,#ef4444)" : "linear-gradient(135deg,#8b5cf6,#6366f1)"), color: "white" }}>{seqAutoBusy === -1 ? "⟳ Writing…" : (_stale ? "↻ Re-write storyboard" : "✨ Auto-write all")}</button>;
                 })()}
