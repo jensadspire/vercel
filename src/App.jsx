@@ -7255,7 +7255,7 @@ STRICT rules:
                   { id: 'objective', label: 'Objective', value: seqObjMeta(curObjective).label, img: null, color: seqObjMeta(curObjective).color },
                   { id: 'market', label: 'Market', value: marketLabel, img: null, color: null },
                   { id: 'interaction', label: 'Interaction', value: interactionLabel, img: null, color: null },
-                  ...(seqBuildNext ? [] : [{ id: 'scene', label: 'Scene', value: seqScene ? (seqScene.label || 'Set') : 'None', img: null, color: null }]),
+                  { id: 'scene', label: 'Scene', value: seqScene ? (seqScene.label || 'Set') : 'None', img: null, color: null },
                 ];
                 const toggle = (id) => { if (id === 'scene' && !seqSceneLib) loadSceneLib(); setSeqSelector(seqSelector === id ? null : id); };
                 const boxBase = { cursor: "pointer", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.03)" };
