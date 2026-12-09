@@ -4392,7 +4392,16 @@ function RSAStudio() {
       market: seqMarket === 'auto' ? undefined : seqMarket,
       interactionMode: seqInteraction === 'auto' ? undefined : seqInteraction,
       promo: seqPromo, ratio: seqRatio,
-      sceneLabel: (seqScene && seqScene.label) || undefined,
+      sceneLabel: (function () {
+        if (!seqScene || !seqScene.label) return undefined;
+        const _fam = (seqSceneLib && seqSceneLib.families && seqSceneLib.families[0]) || null;
+        const _sel = (_fam && _fam.variations) ? _fam.variations.find(function (v) { return v.id === seqScene.sceneId; }) : null;
+        const _lbl = function (list, id) { if (!list || !id) return ''; const m = list.find(function (o) { return o.id === id; }); return (m && m.label) || ''; };
+        const areaLbl = _lbl(_sel && _sel.areas, seqSceneArea);
+        const timeLbl = _lbl(seqSceneLib && seqSceneLib.times, seqSceneTime);
+        const densLbl = _lbl(seqSceneLib && seqSceneLib.densities, seqSceneDensity);
+        return [seqScene.label, areaLbl, timeLbl, densLbl].filter(Boolean).join(', ');
+      })(),
     };
   };
   const autoWriteShot = async (i) => {
@@ -4418,7 +4427,7 @@ function RSAStudio() {
       const ns = seqShots.slice(); const nm = seqShotMeta.slice();
       results.forEach(function (d, i) { if (d && d.shot && d.shot.prompt) { ns[i] = d.shot.prompt; nm[i] = { market: d.shot.market, interactionMode: d.shot.interactionMode }; } });
       setSeqShots(ns); setSeqShotMeta(nm);
-      setSeqLastWriteKey(seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0') + '|' + ((seqScene && seqScene.sceneId) || ''));
+      setSeqLastWriteKey(seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0') + '|' + ((seqScene && seqScene.sceneId) || '') + '|' + (seqSceneArea || '') + '|' + (seqSceneTime || '') + '|' + (seqSceneDensity || ''));
       return ns;
     } catch (_) { setSeqErr('Auto-write failed — please try again.'); return seqShots.slice(); }
     finally { setSeqAutoBusy(null); }
@@ -7483,7 +7492,7 @@ STRICT rules:
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                 <span style={{ fontSize: 11, fontWeight: 800, color: "#fbbf24", textTransform: "uppercase", letterSpacing: "0.05em" }}>Storyboard <span style={{ color: "#5a6b80", fontWeight: 600 }}>· one clip each</span></span>
                 {(() => {
-                  const _curKey = seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0') + '|' + ((seqScene && seqScene.sceneId) || '');
+                  const _curKey = seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0') + '|' + ((seqScene && seqScene.sceneId) || '') + '|' + (seqSceneArea || '') + '|' + (seqSceneTime || '') + '|' + (seqSceneDensity || '');
                   const _stale = seqLastWriteKey !== null && seqLastWriteKey !== _curKey && seqShots.some(function (s) { return String(s || '').trim(); });
                   return <button onClick={autoWriteAll} disabled={seqAutoBusy !== null} title={_stale ? "Settings changed since the last write — re-write the storyboard to match" : "Auto-write every clip from its objective"} style={{ padding: "5px 12px", fontSize: 10.5, fontWeight: 800, borderRadius: 7, border: "none", cursor: seqAutoBusy !== null ? "default" : "pointer", background: seqAutoBusy !== null ? "rgba(139,92,246,0.4)" : (_stale ? "linear-gradient(135deg,#f59e0b,#ef4444)" : "linear-gradient(135deg,#8b5cf6,#6366f1)"), color: "white" }}>{seqAutoBusy === -1 ? "⟳ Writing…" : (_stale ? "↻ Re-write storyboard" : "✨ Auto-write all")}</button>;
                 })()}
@@ -7503,7 +7512,7 @@ STRICT rules:
                     {meta ? (
                       <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 8.5, color: "#5a6b80", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Inferred</span>
-                        <span style={{ padding: "1px 7px", fontSize: 9, fontWeight: 700, borderRadius: 999, background: "rgba(56,189,248,0.14)", color: "#7dd3fc", border: "1px solid rgba(56,189,248,0.4)" }}>{meta.market === 'default' ? 'neutral scene' : (meta.market + ' scene')}</span>
+                        <span style={{ padding: "1px 7px", fontSize: 9, fontWeight: 700, borderRadius: 999, background: "rgba(56,189,248,0.14)", color: "#7dd3fc", border: "1px solid rgba(56,189,248,0.4)" }}>{seqScene ? seqScene.label : (meta.market === 'default' ? 'neutral scene' : (meta.market + ' scene'))}</span>
                         {meta.interactionMode ? <span style={{ padding: "1px 7px", fontSize: 9, fontWeight: 700, borderRadius: 999, background: "rgba(167,139,250,0.14)", color: "#c4b5fd", border: "1px solid rgba(167,139,250,0.4)" }}>{meta.interactionMode} mode</span> : null}
                       </div>
                     ) : null}
