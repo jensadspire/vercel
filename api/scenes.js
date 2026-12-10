@@ -57,7 +57,16 @@ const SCENE_FAMILIES = {
         label: "Copenhagen",
         anchor: "a Copenhagen setting — pastel townhouse facades, cobblestoned streets, cyclists",
         light: " and cool, even Nordic daylight",
-        areas: {}, // TODO(jens): Nyhavn, Strøget, Christianshavn …
+        areas: {
+          nyhavn:        { label: "Nyhavn",         phrase: ", specifically Nyhavn — colourful canal-side townhouses, wooden boats and quayside cafés" },
+          stroget:       { label: "Strøget",        phrase: ", specifically Strøget — the lively pedestrian shopping street and its open squares" },
+          christianshavn:{ label: "Christianshavn", phrase: ", specifically Christianshavn — quiet canals, houseboats and low historic facades" },
+          vesterbro:     { label: "Vesterbro",      phrase: ", specifically Vesterbro — hip streets, cafés and a creative, youthful feel" },
+          norrebro:      { label: "Nørrebro",       phrase: ", specifically Nørrebro — multicultural streets, markets and leafy pockets" },
+          frederiksberg: { label: "Frederiksberg",  phrase: ", specifically Frederiksberg — leafy boulevards, elegant residences and parkland" },
+          kongens:       { label: "Kongens Nytorv", phrase: ", at Kongens Nytorv — a grand historic square ringed by stately buildings" },
+          lakes:         { label: "The Lakes",      phrase: ", specifically The Lakes — calm waterside paths rimming the city centre" },
+        },
       },
       nyc: {
         label: "New York",
@@ -78,19 +87,46 @@ const SCENE_FAMILIES = {
         label: "London",
         anchor: "a London setting — Georgian terraces, red-brick streets, black cabs",
         light: " and soft grey-blue daylight",
-        areas: {}, // TODO(jens): Notting Hill, Shoreditch, Soho, South Bank, Mayfair …
+        areas: {
+          oxfordst:    { label: "Oxford Street",     phrase: ", specifically Oxford Street — grand department-store facades, red buses and busy shopping crowds" },
+          soho:        { label: "Soho",              phrase: ", specifically Soho — narrow streets, neon signs, cafés and a lively creative buzz" },
+          nottinghill: { label: "Notting Hill",      phrase: ", specifically Notting Hill — pastel-painted townhouses, flower stalls and quiet mews" },
+          shoreditch:  { label: "Shoreditch",        phrase: ", specifically Shoreditch — brick warehouses, street art and an edgy East-End feel" },
+          southbank:   { label: "South Bank",        phrase: ", specifically the South Bank — the Thames riverside, promenades and skyline views" },
+          mayfair:     { label: "Mayfair",           phrase: ", specifically Mayfair — elegant Georgian townhouses, upscale boutiques and garden squares" },
+          hydepark:    { label: "Hyde Park",         phrase: ", specifically Hyde Park — open green parkland, tree-lined paths and the city beyond" },
+          piccadilly:  { label: "Piccadilly Circus", phrase: ", at Piccadilly Circus — bright billboards, the fountain and bustling crowds" },
+        },
       },
       paris: {
         label: "Paris",
         anchor: "a Paris setting — Haussmann stone facades, café awnings, wrought-iron balconies",
         light: " and warm afternoon light",
-        areas: {}, // TODO(jens): Le Marais, Montmartre, Saint-Germain, Champs-Élysées …
+        areas: {
+          champs:    { label: "Champs-Élysées",    phrase: ", specifically the Champs-Élysées — the grand tree-lined avenue toward the Arc de Triomphe" },
+          vendome:   { label: "Place Vendôme",     phrase: ", specifically Place Vendôme — elegant classical facades and luxury storefronts" },
+          latin:     { label: "Latin Quarter",     phrase: ", specifically the Latin Quarter — narrow medieval streets, bookshops and café terraces" },
+          montmartre:{ label: "Montmartre",        phrase: ", specifically Montmartre — cobbled hilltop lanes, artists' squares and Sacré-Cœur above" },
+          marais:    { label: "Le Marais",         phrase: ", specifically Le Marais — historic mansions, trendy boutiques and narrow stone streets" },
+          stgermain: { label: "Saint-Germain",     phrase: ", specifically Saint-Germain-des-Prés — classic cafés, galleries and Left-Bank charm" },
+          eiffel:    { label: "Eiffel / Trocadéro",phrase: ", by the Eiffel Tower and Trocadéro — the iconic iron tower across the Seine" },
+          canal:     { label: "Canal St-Martin",   phrase: ", specifically Canal Saint-Martin — iron footbridges, tree-lined quays and a relaxed vibe" },
+        },
       },
       tokyo: {
         label: "Tokyo",
         anchor: "a Tokyo setting — clean pavements, layered signage, modern-meets-traditional streets",
         light: " and soft overcast light",
-        areas: {}, // TODO(jens): Shibuya, Ginza, Shimokitazawa, Asakusa …
+        areas: {
+          shibuya:    { label: "Shibuya",       phrase: ", specifically Shibuya — the famous scramble crossing, giant screens and dense crowds" },
+          ginza:      { label: "Ginza",         phrase: ", specifically Ginza — upscale department stores, sleek facades and wide boulevards" },
+          shinjuku:   { label: "Shinjuku",      phrase: ", specifically Shinjuku — towering neon, bustling streets and skyscrapers" },
+          asakusa:    { label: "Asakusa",       phrase: ", specifically Asakusa — the Sensō-ji temple, traditional streets and red lanterns" },
+          harajuku:   { label: "Harajuku",      phrase: ", specifically Harajuku — colourful youth fashion, Takeshita Street and quirky storefronts" },
+          shimokita:  { label: "Shimokitazawa", phrase: ", specifically Shimokitazawa — narrow lanes, vintage shops and a bohemian feel" },
+          akihabara:  { label: "Akihabara",     phrase: ", specifically Akihabara — bright electronics signage, anime stores and buzzing energy" },
+          omotesando: { label: "Omotesandō",    phrase: ", specifically Omotesandō — a tree-lined avenue of flagship designer boutiques" },
+        },
       },
     },
   },
