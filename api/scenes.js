@@ -2,46 +2,52 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Lifestyle Scene library + resolver for the Sequential Ad Builder (isolated, additive).
 //
-// A "Lifestyle Scene" is a SEQUENCE-LEVEL CONSTANT — the world a persona moves through
-// across a row of ads — mirroring the persona constant. It is NOT the product-environment
-// scene that pick-scene.js serves for the automated feed flow (kitchen / living room / gym);
-// that one stays untouched and keeps serving fixed-environment products.
+// A "Lifestyle Scene" is a SEQUENCE-LEVEL CONSTANT — the world a persona/product moves
+// through across a row of ads — mirroring the persona constant. It is NOT the product-
+// environment scene that pick-scene.js serves for the automated feed flow; that one stays
+// untouched.
 //
-// Consistency model (the heart of the feature):
-//   • ANCHOR  — the locked "world" descriptor (e.g. Copenhagen: pastel facades, cobblestones,
-//               cool Nordic light). Appended to EVERY clip's prompt, so re-anchoring bounds
-//               drift to the same world — exactly like the persona IDENTITY clause.
-//   • BEAT    — the per-clip vantage / sub-location, whose amplitude is set by a 3-level
-//               tightness control:
-//                 locked       → same spot every clip (micro-variation only)
-//                 consistent   → same setting, natural angle/light variation  (default)
-//                 exploratory  → roam the curated sub-location pool, same city identity
+// HIERARCHY (v2 — multi-theme):
+//   THEME (family)  → City, Holiday, Concert & Festival, Kids Play, Active Vacation,
+//                     Bathroom, Party …                         ← top tier (column B)
+//     SCENE (variation) → e.g. City: NYC / Paris; Holiday: Beach / Bazaar …
+//       REFINEMENTS     → area/landmark + time-of-day + street  (City only for now;
+//                         other themes are scene-level until their refinements are mapped)
 //
-// Endpoints (POST body.action):
-//   • list    → the curated scene families (+ variations, pools, seasons) for the picker,
-//               plus the vertical allow-list that gates where the selector is offered.
-//   • resolve → { sceneId, tightness, clips, season } → { anchor, beats[], clauses[] }.
-//               `clauses[i]` is the ready string to append to clip i's prompt (anchor + beat).
+// Consistency model:
+//   • ANCHOR — the locked "world" descriptor, appended to EVERY clip so re-anchoring bounds
+//              drift to the same world (like the persona IDENTITY clause).
+//   • BEAT   — the per-clip vantage, amplitude set by the 3-level tightness control:
+//                locked | consistent | exploratory.
+//              City roams a curated sub-LOCATION pool; other themes roam camera VANTAGES
+//              (GENERIC_POOL) so the setting itself never breaks.
 //
-// No auth: this serves CURATED PRESET data only (no user data). User-saved custom scenes
-// (owner/agency-scoped, cloned from characters.js) are a later additive action.
-// Fail-safe: an unknown scene resolves to { ok:false } so the caller just omits the clause.
+// Endpoints (POST body.action): list | resolve. Fail-safe: unknown scene → { ok:false }.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Verticals where a lifestyle scene makes sense (a person moving through a place).
-// Mirrors the persona-eligible set; the fixed-environment verticals (furniture, kitchen,
-// appliances, lighting, home decor, DIY, garden) are intentionally excluded — they keep
-// their product-environment scene-reveal treatment via pick-scene.js.
 const ELIGIBLE_VERTICALS = [
   "fashion_apparel", "footwear_accessories", "body_care_beauty", "wellness", "fitness_apparel",
 ];
 
-// Curated scene families. v1 ships CITY as the template; other families drop in with the
-// same shape (anchor + pool + seasons) and need no engine change.
+// Exploratory fallback for themes without their own sub-location pool: shift the VANTAGE,
+// never the place — so the setting stays unmistakably constant.
+const GENERIC_POOL = [
+  "a wider establishing angle",
+  "a closer three-quarter angle",
+  "a different corner of the same setting",
+  "a reverse angle",
+  "a low, dynamic hero angle",
+  "a side-on tracking angle",
+];
+
+// Curated scene families (themes). City is the fully-refined template; the lifestyle themes
+// drop in with the same shape and need no engine change. `refine:true` means the theme offers
+// landmark/time/street refinements (City only for now). `suit` = the "suitable for" hint.
 const SCENE_FAMILIES = {
   city: {
     label: "City",
-    // Sub-locations the per-clip BEAT draws from at the "exploratory" level.
+    suit: "Fashion of all kinds",
+    refine: true,
     pool: [
       "a narrow side street", "an open public square", "a busy high street",
       "a café terrace", "a leafy city park", "a riverside promenade",
@@ -51,7 +57,7 @@ const SCENE_FAMILIES = {
         label: "Copenhagen",
         anchor: "a Copenhagen setting — pastel townhouse facades, cobblestoned streets, cyclists",
         light: " and cool, even Nordic daylight",
-        areas: {}, // TODO(jens): map districts / landmarks (e.g. Nyhavn, Strøget, Christianshavn)
+        areas: {}, // TODO(jens): Nyhavn, Strøget, Christianshavn …
       },
       nyc: {
         label: "New York",
@@ -78,7 +84,7 @@ const SCENE_FAMILIES = {
         label: "Paris",
         anchor: "a Paris setting — Haussmann stone facades, café awnings, wrought-iron balconies",
         light: " and warm afternoon light",
-        areas: {}, // TODO(jens): Le Marais, Montmartre, Saint-Germain, Eiffel / Trocadéro …
+        areas: {}, // TODO(jens): Le Marais, Montmartre, Saint-Germain, Champs-Élysées …
       },
       tokyo: {
         label: "Tokyo",
@@ -86,6 +92,100 @@ const SCENE_FAMILIES = {
         light: " and soft overcast light",
         areas: {}, // TODO(jens): Shibuya, Ginza, Shimokitazawa, Asakusa …
       },
+    },
+  },
+
+  holiday: {
+    label: "Holiday",
+    suit: "Holiday fashion",
+    variations: {
+      beach:          { label: "Beach",             anchor: "a sunny beach setting — soft golden sand, rolling turquoise surf and a wide open horizon", light: " under bright, warm sunshine" },
+      promenade:      { label: "Beach promenade",   anchor: "a seaside promenade — a palm-lined boardwalk, pastel beachfront facades and strolling holidaymakers", light: " under bright coastal sunlight" },
+      medtown:        { label: "Mediterranean town",anchor: "a Mediterranean old town — whitewashed walls, blue shutters, bougainvillea and narrow sunlit lanes", light: " in warm southern light" },
+      seaview:        { label: "Sea view",          anchor: "a clifftop sea-view terrace — endless blue water meeting the sky, sun loungers and a glinting coastline", light: " under bright midday sun" },
+      bazaar:         { label: "Bazaar",            anchor: "a vibrant open-air bazaar — colourful stalls, hanging textiles, lanterns and bustling market lanes", light: " in warm, dappled light" },
+      mountaintrail:  { label: "Mountain trail",    anchor: "a sun-warmed mountain trail — pine slopes, distant peaks and a winding path", light: " under clear alpine light" },
+    },
+  },
+
+  concert: {
+    label: "Concert & Festival",
+    suit: "Gen Z fashion",
+    variations: {
+      openspace:   { label: "Open space",      anchor: "an open-air festival field — a wide grassy ground, a distant main stage, flags and festival crowds", light: " under bright festival daylight" },
+      camparea:    { label: "Camp area",       anchor: "a festival camping area — rows of colourful tents, string lights and a relaxed campground", light: " in warm late-afternoon light" },
+      frontrow:    { label: "Front concert row",anchor: "the front row of a live concert — a towering stage, bright stage lights and an energised crowd close behind", light: " under dramatic concert lighting" },
+      emptystage:  { label: "Empty concert stage",anchor: "an empty concert stage — a vast lit stage, scaffolding, speaker stacks and an open standing floor", light: " under moody stage lighting" },
+      fleamarket:  { label: "Flea market",     anchor: "an open-air flea market — vintage stalls, crates of records, racks of clothes and browsing crowds", light: " in warm daytime light" },
+      foodvillage: { label: "Food village",    anchor: "a festival food village — food trucks, string lights, picnic benches and drifting steam", light: " in warm golden-hour light" },
+    },
+  },
+
+  kids: {
+    label: "Kids Play",
+    suit: "Kids clothing",
+    variations: {
+      forest:          { label: "Forest adventure",     anchor: "a woodland adventure — winding forest paths, tall trees and children exploring nature", light: " in dappled daylight through the canopy" },
+      playground:      { label: "Playground fun",       anchor: "a lively playground — slides, climbing frames and swings full of movement", light: " under bright, cheerful daylight" },
+      meadow:          { label: "Meadow & countryside", anchor: "an open meadow and countryside — tall grass, wildflowers and rolling open fields", light: " in soft, warm sunshine" },
+      mountainexp:     { label: "Mountain exploration", anchor: "a mountain exploration — hiking trails, rocks and sweeping mountain landscapes", light: " under crisp, clear light" },
+      backyard:        { label: "Backyard adventure",   anchor: "a backyard adventure — a treehouse, garden, grass and casual play", light: " in warm afternoon light" },
+      snowday:         { label: "Snow day",             anchor: "a snow day — a snow-covered landscape, winter play and warm bundled clothing", light: " under bright, cold winter light" },
+      naturediscovery: { label: "Nature discovery",     anchor: "a nature discovery scene — streams, rocks, insects and leaves to explore", light: " in gentle natural light" },
+      autumnpark:      { label: "Autumn park",          anchor: "an autumn park — golden leaves, winding paths and seasonal colour", light: " in warm, low autumn light" },
+      beachdunes:      { label: "Beach & sand dunes",   anchor: "a beach and sand dunes — soft sand, dunes and a gentle shoreline to explore", light: " under bright coastal sun" },
+      rainyday:        { label: "Rainy day & puddles",  anchor: "a playful rainy day — rain boots, puddles and wet streets", light: " in soft, overcast rain light" },
+    },
+  },
+
+  active: {
+    label: "Active Vacation",
+    suit: "Outdoor clothing",
+    variations: {
+      alpine:       { label: "Alpine mountain trail", anchor: "a dramatic alpine trail — towering mountain peaks, rugged terrain and hiking paths", light: " under crisp, bright mountain light" },
+      mistyforest:  { label: "Misty forest",          anchor: "a misty forest — dense woodland, drifting fog and moss-covered trees", light: " in soft, diffused light" },
+      rainycity:    { label: "Rainy city streets",    anchor: "rainy city streets — wet pavement, umbrellas and urban rainwear", light: " under grey, rain-soaked light" },
+      coastalcliffs:{ label: "Coastal cliffs",        anchor: "windswept coastal cliffs — crashing waves, rugged headland and a dramatic coastline", light: " under bright, blustery light" },
+      nordic:       { label: "Nordic wilderness",     anchor: "a Nordic wilderness — Scandinavian lakes, pine forest and open sky", light: " in cool, clear northern light" },
+      snowresort:   { label: "Snowy mountain resort", anchor: "a snowy mountain resort — snow-covered slopes and a crisp winter-sports atmosphere", light: " under bright alpine snow-light" },
+      countryside:  { label: "Countryside adventure", anchor: "a countryside adventure — open fields, rolling hills and quiet country roads", light: " in soft, warm daylight" },
+      rockyterrain: { label: "Rocky hiking terrain",  anchor: "rocky hiking terrain — boulder trails, uneven ground and rugged nature", light: " under clear, hard light" },
+      autumnwood:   { label: "Autumn woodland",       anchor: "an autumn woodland — golden leaves, earthy tones and cool air", light: " in warm, low autumn light" },
+      lakeside:     { label: "Lakeside exploration",  anchor: "a lakeside exploration — a mountain lake, wooden piers and peaceful nature", light: " in calm, clear light" },
+    },
+  },
+
+  bathroom: {
+    label: "Bathroom",
+    suit: "Beauty & skincare",
+    variations: {
+      minimalist:      { label: "Minimalist bathroom",   anchor: "a minimalist bathroom — clean lines, marble surfaces and natural light", light: " in soft, bright daylight" },
+      luxuryspa:       { label: "Luxury spa",            anchor: "a luxury spa — a serene wellness atmosphere with towels, candles and calm", light: " in warm, soft light" },
+      botanical:       { label: "Botanical garden",      anchor: "a botanical setting — green leaves, flowers and natural ingredients", light: " in fresh, natural light" },
+      vanity:          { label: "Morning vanity",        anchor: "a morning vanity — a bedroom vanity set for a soft morning routine", light: " in gentle morning sunlight" },
+      marblestudio:    { label: "Marble studio",         anchor: "a marble studio — elegant marble surfaces for premium product presentation", light: " under clean, even studio light" },
+      tropical:        { label: "Tropical wellness",     anchor: "a tropical wellness setting — tropical plants, natural textures and a warm atmosphere", light: " in warm, diffused light" },
+      waterstone:      { label: "Water & stone",         anchor: "a water-and-stone setting — water droplets, smooth stones and a fresh, pure aesthetic", light: " in cool, clean light" },
+      sunlitbedroom:   { label: "Sunlit bedroom",        anchor: "a sunlit bedroom — soft bedding, morning light and a calm lifestyle feel", light: " in warm morning light" },
+      apothecary:      { label: "Apothecary setting",    anchor: "an apothecary setting — glass bottles, herbs and a natural skincare atmosphere", light: " in soft, warm light" },
+      hotelbath:       { label: "Luxury hotel bathroom", anchor: "a luxury hotel bathroom — premium fittings, elegant interiors and an upscale feel", light: " under warm, refined light" },
+    },
+  },
+
+  party: {
+    label: "Party",
+    suit: "Party dresses",
+    variations: {
+      rooftop:    { label: "Rooftop cocktail party", anchor: "a rooftop cocktail party — a glittering city skyline, evening drinks and a sophisticated crowd", light: " in warm evening light" },
+      ballroom:   { label: "Luxury ballroom",        anchor: "a luxury ballroom — chandeliers, elegant interiors and a formal occasion", light: " under warm, glamorous light" },
+      gardenparty:{ label: "Garden party",           anchor: "a garden party — a green garden, flowers and an elegant outdoor gathering", light: " in soft afternoon light" },
+      nightclub:  { label: "Nightclub glamour",      anchor: "a nightclub — neon lights, a dark backdrop and an energetic atmosphere", light: " under vivid, coloured club lighting" },
+      wedding:    { label: "Wedding celebration",    anchor: "a wedding celebration — a romantic venue with elegant decorations", light: " in warm, soft light" },
+      champagne:  { label: "Champagne lounge",       anchor: "a champagne lounge — a luxury lounge with warm lighting and an upscale setting", light: " in warm, golden light" },
+      citynight:  { label: "City night out",         anchor: "a city night out — illuminated streets and vibrant urban nightlife", light: " under bright city night-lights" },
+      festive:    { label: "Festive holiday party",  anchor: "a festive holiday party — Christmas lights and festive decorations", light: " in warm, twinkling light" },
+      redcarpet:  { label: "Red carpet event",       anchor: "a red-carpet event — a glamorous entrance under dramatic lighting", light: " under bright, dramatic light" },
+      sunsetbeach:{ label: "Sunset beach party",     anchor: "a sunset beach party — a beach at sunset with a relaxed, festive mood", light: " in warm golden-hour light" },
     },
   },
 };
@@ -106,7 +206,7 @@ const TIMES = [
   { id: "night",  label: "Night",       phrase: " at night, lit by street lamps, shopfronts and signage" },
 ];
 
-// Optional DENSITY / solitude modifier — how busy the street reads.
+// Optional DENSITY / solitude modifier.
 const DENSITY = [
   { id: "busy",  label: "Busy",  phrase: ", on a busy, crowded street with passers-by and traffic" },
   { id: "quiet", label: "Quiet", phrase: ", on a quiet, near-empty street with only a few people around" },
@@ -122,7 +222,6 @@ function parseSceneId(sceneId) {
 }
 
 // Build the anchor + per-clip beats + ready-to-append clauses for a sequence.
-// clips = number of ads in the sequence (default 5). tightness ∈ locked|consistent|exploratory.
 function resolveSceneClause({ sceneId, tightness, clips, season, area, timeOfDay, density } = {}) {
   const parsed = parseSceneId(sceneId);
   if (!parsed) return { ok: false };
@@ -130,7 +229,7 @@ function resolveSceneClause({ sceneId, tightness, clips, season, area, timeOfDay
   const n = Math.max(1, Math.min(Number(clips) || 5, 12));
   const level = ["locked", "consistent", "exploratory"].includes(tightness) ? tightness : "consistent";
   const geoLabel = v.label;
-  // Anchor-level modifiers — all constant across the sequence (they describe the fixed world).
+  // Anchor-level modifiers — constant across the sequence (they describe the fixed world).
   const areaObj = (v.areas && area && v.areas[area]) || null;
   const timeObj = TIMES.find((t) => t.id === timeOfDay) || null;
   const densityObj = DENSITY.find((d) => d.id === density) || null;
@@ -142,17 +241,27 @@ function resolveSceneClause({ sceneId, tightness, clips, season, area, timeOfDay
 
   const LOCK = " The overall scene setting stays consistent across every clip in the sequence — it is unmistakably the same place throughout.";
 
+  // City roams real sub-locations; other themes roam camera vantages so the place never breaks.
+  const usingLocations = Array.isArray(fam.pool) && fam.pool.length > 0;
+  const pool = usingLocations ? fam.pool : GENERIC_POOL;
+
   const beats = [];
   for (let i = 0; i < n; i++) {
     if (level === "locked") {
-      beats.push(" Keep the exact same location and backdrop as the opening clip — the same spot, with only a slight change of camera angle or light.");
+      beats.push(" Keep the exact same spot and backdrop as the opening clip — only a slight change of camera angle or light.");
     } else if (level === "consistent") {
-      beats.push(" Stay within the same part of " + geoLabel + " — the setting and backdrop stay consistent, with only natural variation in camera angle, framing and time of day.");
+      beats.push(" Stay within the same setting and backdrop, with only natural variation in camera angle, framing and light.");
     } else { // exploratory
-      const spot = fam.pool[i % fam.pool.length];
-      beats.push(i === 0
-        ? (" Open at " + spot + " in " + geoLabel + ".")
-        : (" Move to " + spot + " — still clearly the same " + geoLabel + ", with the same architecture, materials and light."));
+      const spot = pool[i % pool.length];
+      if (usingLocations) {
+        beats.push(i === 0
+          ? (" Open at " + spot + " in " + geoLabel + ".")
+          : (" Move to " + spot + " — still clearly the same " + geoLabel + ", with the same architecture, materials and light."));
+      } else {
+        beats.push(i === 0
+          ? (" Establish the " + geoLabel + " setting with an opening shot.")
+          : (" Shift to " + spot + " — keep it unmistakably the same " + geoLabel + " setting, same materials, textures and light."));
+      }
     }
   }
 
@@ -176,11 +285,12 @@ export default async function handler(req, res) {
 
   try {
     if (action === "list") {
-      // Shape the curated library for the picker (ids, labels, pools, available seasons).
       const families = Object.entries(SCENE_FAMILIES).map(([key, fam]) => ({
         id: key,
         label: fam.label,
-        pool: fam.pool,
+        suit: fam.suit || "",
+        refine: !!fam.refine,
+        pool: fam.pool || [],
         variations: Object.entries(fam.variations).map(([vk, v]) => ({
           id: key + ":" + vk,
           label: v.label,
