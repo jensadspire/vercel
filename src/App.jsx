@@ -4163,6 +4163,8 @@ function RSAStudio() {
   const [seqSceneArea, setSeqSceneArea] = useState(null);                   // per-city area/landmark id | null
   const [seqSceneTime, setSeqSceneTime] = useState(null);                   // day|golden|blue|night | null
   const [seqSceneDensity, setSeqSceneDensity] = useState(null);             // busy|quiet | null
+  const [seqSceneTheme, setSeqSceneTheme] = useState(null);                 // selected theme id (UI grouping)
+  const [seqSceneOpen, setSeqSceneOpen] = useState('theme');                // which accordion level is expanded
   const [seqSceneLib, setSeqSceneLib] = useState(null);                     // cached /api/scenes "list"
   const loadSceneLib = async () => {
     if (seqSceneLib) return seqSceneLib;
@@ -4394,8 +4396,8 @@ function RSAStudio() {
       promo: seqPromo, ratio: seqRatio,
       sceneLabel: (function () {
         if (!seqScene || !seqScene.label) return undefined;
-        const _fam = (seqSceneLib && seqSceneLib.families && seqSceneLib.families[0]) || null;
-        const _sel = (_fam && _fam.variations) ? _fam.variations.find(function (v) { return v.id === seqScene.sceneId; }) : null;
+        const _fams = (seqSceneLib && seqSceneLib.families) || [];
+        let _sel = null; for (let _fi = 0; _fi < _fams.length; _fi++) { const _m = (_fams[_fi].variations || []).find(function (v) { return v.id === seqScene.sceneId; }); if (_m) { _sel = _m; break; } }
         const _lbl = function (list, id) { if (!list || !id) return ''; const m = list.find(function (o) { return o.id === id; }); return (m && m.label) || ''; };
         const areaLbl = _lbl(_sel && _sel.areas, seqSceneArea);
         const timeLbl = _lbl(seqSceneLib && seqSceneLib.times, seqSceneTime);
@@ -4581,7 +4583,7 @@ function RSAStudio() {
     setSeqActiveAd(null); setSeqSequenceAds([]); if (t.id) loadSequenceAds(t.id);
     setSeqProductUrl((t.garmentUrls && t.garmentUrls[0]) || '');
     setSeqRatio(t.ratio || '9:16'); setSeqDuration(t.duration || 10);
-    setSeqScene(t.sceneId ? { sceneId: t.sceneId, label: t.sceneLabel || t.sceneId } : null); setSeqSceneTightness(t.sceneTightness || 'consistent'); setSeqSceneArea(t.sceneArea || null); setSeqSceneTime(t.sceneTime || null); setSeqSceneDensity(t.sceneDensity || null);
+    setSeqScene(t.sceneId ? { sceneId: t.sceneId, label: t.sceneLabel || t.sceneId } : null); setSeqSceneTightness(t.sceneTightness || 'consistent'); setSeqSceneArea(t.sceneArea || null); setSeqSceneTime(t.sceneTime || null); setSeqSceneDensity(t.sceneDensity || null); setSeqSceneTheme(t.sceneId ? String(t.sceneId).split(':')[0] : null);
     setSeqName(t.name || ''); setSeqResults([]); setSeqMsg('Loaded — adjust and regenerate.'); setSeqErr('');
     try { localStorage.setItem('seq:lastLead:' + (organization ? organization.id : (user?.id || '_')), JSON.stringify(t)); } catch (_) {} setSeqLastLead(t);
     try {
@@ -4640,7 +4642,7 @@ function RSAStudio() {
     if (it.id) { (async () => { try { const _res = await fetch('/api/creatives', { method: 'POST', headers: await vaultHeaders(), body: JSON.stringify({ action: 'get', id: it.id }) }); const _data = await _res.json().catch(() => ({})); if (_data && _data.creative) { const _o = rebuildFromCreative(_data.creative); setSeqOriginSnap(_o || null); setSeqOriginMeta((_o && _o.metaResult) || null); setSeqOriginUrl((_o && _o.url) || it.productUrl || ''); } } catch (_) {} })(); }
     const prod = it.productTitle ? (it.productTitle + ' ') : '';
     setSeqShots(['The woman from Image 1, wearing the ' + prod + 'product shown in Image 2, in a bright modern setting, turning to the camera with a relaxed, natural smile. Keep her face exactly as in Image 1. No on-screen text or captions or watermarks.']);
-    setSeqShotObjectives(['awareness']); setSeqPromo(false); setSeqScene(null); setSeqSceneTightness('consistent'); setSeqSceneArea(null); setSeqSceneTime(null); setSeqSceneDensity(null); setSeqShotMeta([]); setSeqLeadVideo(null); setSeqLeadId(null); setSeqBuildNext(false); setSeqSequenceAds([]); setSeqActiveAd(null);
+    setSeqShotObjectives(['awareness']); setSeqPromo(false); setSeqScene(null); setSeqSceneTightness('consistent'); setSeqSceneArea(null); setSeqSceneTime(null); setSeqSceneDensity(null); setSeqSceneTheme(null); setSeqSceneOpen('theme'); setSeqShotMeta([]); setSeqLeadVideo(null); setSeqLeadId(null); setSeqBuildNext(false); setSeqSequenceAds([]); setSeqActiveAd(null);
     setSeqResults([]); setSeqMsg(''); setSeqErr('');
     setSeqName(it.productTitle ? (it.productTitle + ' — persona') : '');
     setSeqPersona(null); setSeqNoPersona(false);
@@ -7292,87 +7294,54 @@ STRICT rules:
                         })()}
                       </div>
                       {seqSelector === 'scene' ? (
-                        <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
+                        <div style={{ marginTop: 10, textAlign: "left" }}>
                           {(function () {
-                            const _fam = (seqSceneLib && seqSceneLib.families && seqSceneLib.families[0]) || null;
-                            const _vars = _fam ? _fam.variations : [];
-                            const _LEVELS = [{ id: 'locked', label: 'Locked', hint: 'Same spot' }, { id: 'consistent', label: 'Consistent', hint: 'Same setting' }, { id: 'exploratory', label: 'Exploratory', hint: 'Roam the city' }];
-                            const _sel = _vars.find(function (v) { return seqScene && v.id === seqScene.sceneId; }) || null;
-                            const _areas = (_sel && _sel.areas) || [];
-                            const _times = (seqSceneLib && seqSceneLib.times) || [];
-                            const _dens = (seqSceneLib && seqSceneLib.densities) || [];
-                            return (
-                              <>
-                                {!_fam ? <div style={{ flexBasis: "100%", textAlign: "center", fontSize: 11, color: "#9db0c7", padding: "8px 4px" }}>Loading scenes…</div> : null}
-                                {_vars.map(function (v) {
-                                  const on = seqScene && seqScene.sceneId === v.id;
-                                  return (
-                                    <div key={v.id} onClick={() => { setSeqScene(on ? null : { sceneId: v.id, label: v.label }); setSeqSceneArea(null); }} style={{ ...boxBase, ...(on ? boxOn : {}), width: 108, padding: "14px 8px", textAlign: "center" }}>
-                                      <div style={{ fontSize: 12, fontWeight: 800, color: on ? "#fbbf24" : "#e2e8f0" }}>{v.label}</div>
-                                    </div>
-                                  );
-                                })}
-                                {seqScene ? (
-                                  <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 10, marginTop: 6 }}>
-                                    {_areas.length ? (
-                                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                                        <div style={{ fontSize: 9.5, color: "#8ea2b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Neighbourhood / landmark <span style={{ color: "#5a6b80", fontWeight: 600 }}>· optional</span></div>
-                                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", maxWidth: 560 }}>
-                                          {_areas.map(function (a) {
-                                            const on = seqSceneArea === a.id;
-                                            return (
-                                              <button key={a.id} onClick={() => setSeqSceneArea(on ? null : a.id)} style={{ padding: "6px 11px", borderRadius: 9, cursor: "pointer", fontSize: 11, fontWeight: 800, border: on ? "2px solid #8b5cf6" : "1px solid rgba(255,255,255,0.16)", background: on ? "rgba(139,92,246,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#c4b5fd" : "#c7d2e0" }}>{a.label}</button>
-                                            );
-                                          })}
-                                        </div>
-                                      </div>
-                                    ) : null}
-                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 18, justifyContent: "center" }}>
-                                      {_times.length ? (
-                                        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                                          <div style={{ fontSize: 9.5, color: "#8ea2b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Time of day</div>
-                                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center" }}>
-                                            {_times.map(function (t) {
-                                              const on = seqSceneTime === t.id;
-                                              return (
-                                                <button key={t.id} onClick={() => setSeqSceneTime(on ? null : t.id)} style={{ padding: "6px 11px", borderRadius: 9, cursor: "pointer", fontSize: 11, fontWeight: 800, border: on ? "2px solid #8b5cf6" : "1px solid rgba(255,255,255,0.16)", background: on ? "rgba(139,92,246,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#c4b5fd" : "#c7d2e0" }}>{t.label}</button>
-                                              );
-                                            })}
-                                          </div>
-                                        </div>
-                                      ) : null}
-                                      {_dens.length ? (
-                                        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                                          <div style={{ fontSize: 9.5, color: "#8ea2b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Street</div>
-                                          <div style={{ display: "flex", gap: 6, justifyContent: "center" }}>
-                                            {_dens.map(function (d) {
-                                              const on = seqSceneDensity === d.id;
-                                              return (
-                                                <button key={d.id} onClick={() => setSeqSceneDensity(on ? null : d.id)} style={{ padding: "6px 11px", borderRadius: 9, cursor: "pointer", fontSize: 11, fontWeight: 800, border: on ? "2px solid #8b5cf6" : "1px solid rgba(255,255,255,0.16)", background: on ? "rgba(139,92,246,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#c4b5fd" : "#c7d2e0" }}>{d.label}</button>
-                                              );
-                                            })}
-                                          </div>
-                                        </div>
-                                      ) : null}
-                                    </div>
+                            const fams = (seqSceneLib && seqSceneLib.families) || [];
+                            if (!fams.length) return <div style={{ textAlign: "center", fontSize: 11, color: "#9db0c7", padding: "8px 4px" }}>Loading scenes…</div>;
+                            const LEVELS = [{ id: 'locked', label: 'Locked' }, { id: 'consistent', label: 'Consistent' }, { id: 'exploratory', label: 'Exploratory' }];
+                            const themeId = seqSceneTheme || (seqScene ? String(seqScene.sceneId).split(':')[0] : null);
+                            const fam = fams.find(function (f) { return f.id === themeId; }) || null;
+                            const vars = fam ? fam.variations : [];
+                            const sel = vars.find(function (v) { return seqScene && v.id === seqScene.sceneId; }) || null;
+                            const areas = (sel && sel.areas) || [];
+                            const times = (seqSceneLib && seqSceneLib.times) || [];
+                            const dens = (seqSceneLib && seqSceneLib.densities) || [];
+                            const lbl = function (list, id) { const m = (list || []).find(function (o) { return o.id === id; }); return (m && m.label) || ''; };
+                            const row = function (key, label, value, opts, selId, onPick, optional) {
+                              const isOpen = seqSceneOpen === key;
+                              return (
+                                <div key={key} style={{ marginBottom: 7, border: "1px solid rgba(255,255,255,0.10)", borderRadius: 10, overflow: "hidden", background: "rgba(255,255,255,0.02)" }}>
+                                  <div onClick={() => setSeqSceneOpen(isOpen ? null : key)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", cursor: "pointer" }}>
+                                    <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: "0.05em", color: "#8ea2b8", textTransform: "uppercase", minWidth: 150 }}>{label}{optional ? <span style={{ color: "#5a6b80" }}> · optional</span> : null}</span>
+                                    <span style={{ fontSize: 12.5, fontWeight: 800, color: value ? "#e2e8f0" : "#5a6b80", flex: 1 }}>{value || 'Choose'}</span>
+                                    <span style={{ fontSize: 13, color: "#8ea2b8", transform: isOpen ? "rotate(180deg)" : "none", transition: "transform .15s" }}>&#9662;</span>
                                   </div>
-                                ) : null}
-                                {seqScene ? (
-                                  <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, marginTop: 4 }}>
-                                    <div style={{ fontSize: 9.5, color: "#8ea2b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Consistency · how tightly the scene holds</div>
-                                    <div style={{ display: "flex", gap: 8 }}>
-                                      {_LEVELS.map(function (L) {
-                                        const on = seqSceneTightness === L.id;
-                                        return (
-                                          <button key={L.id} onClick={() => setSeqSceneTightness(L.id)} title={L.hint} style={{ padding: "8px 12px", borderRadius: 10, cursor: "pointer", fontWeight: 800, border: on ? "2px solid #f59e0b" : "1px solid rgba(255,255,255,0.18)", background: on ? "rgba(245,158,11,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#fbbf24" : "#c7d2e0", textAlign: "center" }}>
-                                            <span style={{ display: "block", fontSize: 11.5 }}>{L.label}</span>
-                                            <span style={{ display: "block", fontSize: 8.5, fontWeight: 600, color: "#8ea2b8", marginTop: 2 }}>{L.hint}</span>
-                                          </button>
-                                        );
+                                  {isOpen ? (
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "2px 12px 12px" }}>
+                                      {opts.map(function (o) {
+                                        const on = selId === o.id;
+                                        return <button key={o.id} onClick={() => onPick(o)} style={{ padding: "7px 11px", borderRadius: 9, cursor: "pointer", fontSize: 11.5, fontWeight: 800, border: on ? "2px solid #8b5cf6" : "1px solid rgba(255,255,255,0.16)", background: on ? "rgba(139,92,246,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#c4b5fd" : "#c7d2e0" }}>{o.label}</button>;
                                       })}
                                     </div>
-                                  </div>
-                                ) : null}
+                                  ) : null}
+                                </div>
+                              );
+                            };
+                            const onTheme = function (o) { if (o.id !== themeId) { setSeqSceneTheme(o.id); setSeqScene(null); setSeqSceneArea(null); setSeqSceneTime(null); setSeqSceneDensity(null); } setSeqSceneOpen('scene'); };
+                            const onScene = function (o) { const on = seqScene && seqScene.sceneId === o.id; if (on) { setSeqScene(null); setSeqSceneArea(null); setSeqSceneOpen('scene'); return; } setSeqScene({ sceneId: o.id, label: o.label }); setSeqSceneArea(null); setSeqSceneOpen(fam && fam.refine ? ((o.areas && o.areas.length) ? 'area' : 'time') : 'cons'); };
+                            const onArea = function (o) { setSeqSceneArea(seqSceneArea === o.id ? null : o.id); };
+                            const onTime = function (o) { setSeqSceneTime(seqSceneTime === o.id ? null : o.id); };
+                            const onStreet = function (o) { setSeqSceneDensity(seqSceneDensity === o.id ? null : o.id); };
+                            const onCons = function (o) { setSeqSceneTightness(o.id); };
+                            return (
+                              <>
+                                {row('theme', 'Theme', fam ? fam.label : '', fams, themeId, onTheme, false)}
+                                {fam ? row('scene', 'Scene', seqScene ? seqScene.label : '', vars, seqScene ? seqScene.sceneId : null, onScene, false) : null}
+                                {fam && fam.refine && areas.length ? row('area', 'Neighbourhood / landmark', lbl(areas, seqSceneArea), areas, seqSceneArea, onArea, true) : null}
+                                {fam && fam.refine && seqScene ? row('time', 'Time of day', lbl(times, seqSceneTime), times, seqSceneTime, onTime, true) : null}
+                                {fam && fam.refine && seqScene ? row('street', 'Street', lbl(dens, seqSceneDensity), dens, seqSceneDensity, onStreet, true) : null}
+                                {seqScene ? row('cons', 'Consistency', lbl(LEVELS, seqSceneTightness), LEVELS, seqSceneTightness, onCons, false) : null}
+                                {fam && fam.suit ? <div style={{ fontSize: 10, color: "#5a6b80", fontWeight: 600, padding: "3px 4px 0" }}>Best for {fam.suit}</div> : null}
                               </>
                             );
                           })()}
