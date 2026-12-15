@@ -54,7 +54,7 @@ export default async function handler(req, res) {
         const out = [];
         let token = null, guard = 0;
         do {
-          const qs = new URLSearchParams({ ownership: 'public', limit: '100' });
+          const qs = new URLSearchParams({ ownership: 'public', limit: '50' });
           if (avatarType) qs.set('avatar_type', avatarType);
           if (token) qs.set('token', token);
           const j = await heygen('/v3/avatars/looks?' + qs.toString());
