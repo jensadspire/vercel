@@ -46,7 +46,7 @@ export default async function handler(req, res) {
 
     const common =
       '- Write the script in ' + language + '.\n' +
-      '- About ' + targetWords + ' words (within a few words), so it reads aloud in roughly 13 to 15 seconds.\n' +
+      '- About ' + targetWords + ' words (within a few words), so it reads aloud in roughly 12 to 14 seconds.\n' +
       '- Natural spoken style — the way a real person talks straight to camera. Warm, confident, specific to this product.\n' +
       '- Absolutely NO emojis and NO symbols such as %, +, =, &, # — no hashtags, no URLs, no stage directions, no quotation marks. Write any figures and their units as spoken words.\n' +
       '- Output ONLY the script text itself — no preamble, no labels, no quotes.';
