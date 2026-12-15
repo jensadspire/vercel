@@ -55,7 +55,7 @@ export default async function handler(req, res) {
       'FOR EACH of the three, produce:\n' +
       '- "style": the exact style label above.\n' +
       '- "platform": the exact platform label above.\n' +
-      '- "script": the SPOKEN voiceover the presenter says. Rules: written in ' + language + '; about ' + targetWords + ' words so it reads aloud in roughly 13 to 15 seconds; natural spoken style, straight to camera, specific to this product; ABSOLUTELY NO emojis, NO hashtags, NO symbols such as %, +, =, &, # — no URLs, no stage directions, no quotation marks; write any figures and units as spoken words.\n' +
+      '- "script": the SPOKEN voiceover the presenter says. Rules: written in ' + language + '; about ' + targetWords + ' words so it reads aloud in roughly 12 to 14 seconds; natural spoken style, straight to camera, specific to this product; ABSOLUTELY NO emojis, NO hashtags, NO symbols such as %, +, =, &, # — no URLs, no stage directions, no quotation marks; write any figures and units as spoken words.\n' +
       '- "hashtags": an array of 4 to 6 relevant social hashtags as plain strings WITHOUT the # character (for example "SmartToaster"), for the post caption only — never spoken.\n\n' +
       'Return ONLY valid JSON and nothing else: an array of exactly 3 objects, each with keys "style", "platform", "script", "hashtags". No preamble, no explanation, no markdown code fences.';
 
