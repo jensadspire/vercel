@@ -47,22 +47,42 @@ export default async function handler(req, res) {
     const action = body.action || '';
 
     if (action === 'avatars') {
-      const j = await heygen('/v2/avatars');
-      const d = (j && j.data) || {};
-      const avatars = (d.avatars || []).map((a) => ({
-        avatarId: a.avatar_id,
-        name: a.avatar_name || a.avatar_id,
-        gender: a.gender || null,
-        preview: a.preview_image_url || a.preview_url || null,
-        premium: !!a.premium,
-      }));
-      const talkingPhotos = (d.talking_photos || []).map((t) => ({
-        avatarId: t.talking_photo_id,
-        name: t.talking_photo_name || t.talking_photo_id,
-        preview: t.preview_image_url || null,
-        kind: 'talking_photo',
-      }));
-      return res.status(200).json({ ok: true, avatars, talkingPhotos });
+      // HeyGen retired GET /v2/avatars (2026). v3 model: avatar GROUPS (characters) → LOOKS
+      // (outfits/poses). The LOOK id is the value passed as avatar_id to video generation, so
+      // we list public looks here — a flat, directly-generatable replacement for /v2/avatars.
+      const collect = async (avatarType) => {
+        const out = [];
+        let token = null, guard = 0;
+        do {
+          const qs = new URLSearchParams({ ownership: 'public', limit: '100' });
+          if (avatarType) qs.set('avatar_type', avatarType);
+          if (token) qs.set('token', token);
+          const j = await heygen('/v3/avatars/looks?' + qs.toString());
+          const list = Array.isArray(j && j.data) ? j.data : ((j && j.data && j.data.looks) || []);
+          for (const a of list) {
+            if (!a || !a.id) continue;
+            out.push({
+              avatarId: a.id,
+              name: a.name || a.id,
+              gender: a.gender || null,
+              preview: a.preview_image_url || a.preview_video_url || null,
+              premium: false,
+              avatarType: a.avatar_type || null,
+              groupId: a.group_id || null,
+            });
+          }
+          const hasMore = (j && (j.has_more != null ? j.has_more : (j.data && j.data.has_more)));
+          token = (j && (j.next_token != null ? j.next_token : (j.data && j.data.next_token))) || null;
+          if (hasMore === false) token = null;
+          guard++;
+        } while (token && guard < 10);
+        return out;
+      };
+      // Studio (presenter) looks are what this "live avatar" picker is for; fall back to all
+      // public looks if that filter yields nothing.
+      let avatars = await collect('studio_avatar');
+      if (!avatars.length) avatars = await collect(null);
+      return res.status(200).json({ ok: true, avatars, talkingPhotos: [] });
     }
 
     if (action === 'voices') {
