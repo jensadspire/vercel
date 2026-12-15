@@ -3825,6 +3825,8 @@ function RSAStudio() {
   const [hgWriting, setHgWriting] = useState(false);
   const [hgOptWriting, setHgOptWriting] = useState(false);
   const [hgScriptOptions, setHgScriptOptions] = useState(null);
+  const [hgOptPicked, setHgOptPicked] = useState(null);       // {style, platform, script} of the chosen option (for the chip)
+  const [hgOptCollapsed, setHgOptCollapsed] = useState(false); // true => the 3-option cards are collapsed, generate frame in view
   const writeScript = async () => {
     const c = hgGenChar;
     setHgWriting(true); setHgGenErr('');
@@ -3838,7 +3840,7 @@ function RSAStudio() {
     finally { setHgWriting(false); }
   };
   const writeScriptOptions = async () => {
-    setHgOptWriting(true); setHgGenErr(''); setHgScriptOptions(null);
+    setHgOptWriting(true); setHgGenErr(''); setHgScriptOptions(null); setHgOptPicked(null); setHgOptCollapsed(false);
     try {
       const lang = hgScriptLang === 'en' ? 'English' : (((pageMeta && pageMeta.language) || 'English'));
       const ctx = [pageMeta && pageMeta.title, pageMeta && pageMeta.metaDescription, pageMeta && pageMeta.brand, (hgGenChar && hgGenChar.name)].filter(Boolean).join(' \u2014 ').slice(0, 1500);
@@ -8012,7 +8014,15 @@ STRICT rules:
                       </div>
                       <div style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700, marginBottom: 4 }}>Product image URL</div>
                       <input value={hgGenProductImg} onChange={(e) => setHgGenProductImg(e.target.value)} placeholder="https://… packshot image" style={{ width: "100%", padding: "8px 10px", fontSize: 11.5, borderRadius: 8, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(0,0,0,0.25)", color: "#e2e8f0", marginBottom: 12 }} />
-                      <div style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700, marginBottom: 4 }}>Script — spoken verbatim, in whatever language you write ({(pageMeta && pageMeta.language) || "English"})</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                        <span style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700 }}>Script — spoken verbatim, in whatever language you write ({(pageMeta && pageMeta.language) || "English"})</span>
+                        {hgOptPicked && hgOptCollapsed ? (() => { const _edited = !(hgGenScript && hgOptPicked.script && hgGenScript.trim() === hgOptPicked.script.trim()); return (
+                          <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 9.5, fontWeight: 800, color: "#c4b5fd", background: "rgba(139,92,246,0.15)", border: "1px solid rgba(139,92,246,0.35)", borderRadius: 6, padding: "2px 4px 2px 8px", maxWidth: "70%" }}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>✨ {hgOptPicked.style}{hgOptPicked.platform ? (" · " + hgOptPicked.platform) : ""}{_edited ? " · edited" : ""}</span>
+                            <span onClick={() => setHgOptCollapsed(false)} title="Change selection — show the 3 options again" style={{ flexShrink: 0, cursor: "pointer", color: "#a5b4fc", borderLeft: "1px solid rgba(139,92,246,0.35)", padding: "0 2px 0 6px" }}>change ⇄</span>
+                          </span>
+                        ); })() : null}
+                      </div>
                       <textarea value={hgGenScript} onChange={(e) => setHgGenScript(e.target.value)} rows={4} placeholder="Write your own, or hit ✨ Write script" style={{ width: "100%", padding: "8px 10px", fontSize: 11.5, borderRadius: 8, border: (() => { const _z = _hgZone(_spokenEst(hgGenScript, (_detectScriptLang(hgGenScript) || _nameToIso(pageMeta && pageMeta.language) || 'en'))); return _z === "over" ? "1px solid #f87171" : _z === "good" ? "1px solid rgba(52,211,153,0.6)" : (_z === "short" || _z === "near") ? "1px solid rgba(251,191,36,0.5)" : "1px solid rgba(255,255,255,0.12)"; })(), background: "rgba(0,0,0,0.25)", color: "#e2e8f0", resize: "vertical", marginBottom: 8 }} />
                       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
                         <button onClick={writeScript} disabled={hgWriting || hgGenBusy} style={{ padding: "7px 12px", fontSize: 11, fontWeight: 800, borderRadius: 7, border: "none", cursor: (hgWriting || hgGenBusy) ? "default" : "pointer", background: hgWriting ? "rgba(139,92,246,0.4)" : "linear-gradient(135deg,#8b5cf6,#6366f1)", color: "white", whiteSpace: "nowrap" }}>{hgWriting ? "⟳ Writing…" : "✨ Write script"}</button>
@@ -8027,7 +8037,7 @@ STRICT rules:
                         </select>
                         {(() => { const _l = _detectScriptLang(hgGenScript) || _nameToIso(pageMeta && pageMeta.language) || "en"; const _w = String(hgGenScript || "").trim().split(/\s+/).filter(Boolean).length; const _sRaw = _spokenEst(hgGenScript, _l); const _s = Math.round(_sRaw); const _n = Math.floor(HG_SWEET_MAX * _wpsFor(_l)); const _z = _hgZone(_sRaw); const _col = _z === "over" ? "#f87171" : _z === "good" ? "#34d399" : (_z === "short" || _z === "near") ? "#fbbf24" : "#5a6b80"; const _txt = _z === "empty" ? "~13s target · spoken" : _z === "over" ? (_s + "s too long: " + _w + " words. Reduce to max " + _n + " words.") : _z === "near" ? (_w + " words · ~" + _s + "s · near the 15s limit") : _z === "short" ? (_w + " words · ~" + _s + "s · a bit short — aim 12–14s") : (_w + " words · ~" + _s + "s · ✓ good length"); return <span style={{ marginLeft: "auto", fontSize: 9.5, fontWeight: (_z === "over" || _z === "good") ? 800 : 400, color: _col }}>{_txt}</span>; })()}
                       </div>
-                      {hgScriptOptions && hgScriptOptions.length ? (
+                      {hgScriptOptions && hgScriptOptions.length && !hgOptCollapsed ? (
                         <div style={{ marginBottom: 12 }}>
                           <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
                             <span style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700 }}>3 options · pick one to load it as your script</span>
@@ -8048,7 +8058,7 @@ STRICT rules:
                                     <div style={{ fontSize: 10, color: "#7e92a8", marginBottom: 8, wordBreak: "break-word" }}>{opt.hashtags.map(function (h) { return "#" + h; }).join("  ")}</div>
                                   ) : null}
                                   <div style={{ display: "flex", gap: 8 }}>
-                                    <button onClick={() => setHgGenScript(opt.script)} style={{ padding: "6px 12px", fontSize: 10.5, fontWeight: 800, borderRadius: 7, border: "none", cursor: "pointer", background: used ? "rgba(16,185,129,0.25)" : "linear-gradient(135deg,#8b5cf6,#6366f1)", color: "white", whiteSpace: "nowrap" }}>{used ? "✓ In use" : "Use this script"}</button>
+                                    <button onClick={() => { setHgGenScript(opt.script); setHgOptPicked({ style: opt.style, platform: opt.platform, script: opt.script }); setHgOptCollapsed(true); }} style={{ padding: "6px 12px", fontSize: 10.5, fontWeight: 800, borderRadius: 7, border: "none", cursor: "pointer", background: used ? "rgba(16,185,129,0.25)" : "linear-gradient(135deg,#8b5cf6,#6366f1)", color: "white", whiteSpace: "nowrap" }}>{used ? "✓ In use" : "Use this script"}</button>
                                     {opt.hashtags && opt.hashtags.length ? <button onClick={() => { try { navigator.clipboard.writeText(opt.hashtags.map(function (h) { return "#" + h; }).join(" ")); } catch (_) {} }} style={{ padding: "6px 10px", fontSize: 10.5, fontWeight: 800, borderRadius: 7, border: "1px solid rgba(255,255,255,0.16)", cursor: "pointer", background: "transparent", color: "#c7d2e0", whiteSpace: "nowrap" }}>Copy hashtags</button> : null}
                                   </div>
                                 </div>
