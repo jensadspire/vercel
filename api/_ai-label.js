@@ -72,7 +72,7 @@ export async function addAiLabelViaRendi(videoUrl, overlayText) {
   }
 
   const ffmpeg_command =
-    '-i {{in_1}} -vf "' + filters.join(',') + '" -c:a copy -movflags +faststart {{out_1}}';
+    '-i {{in_1}} -vf "' + filters.join(',') + '" -c:a aac -b:a 192k -vsync passthrough -movflags +faststart {{out_1}}';
 
   try {
     // ── submit (with retry on 429 rate-limit — Rendi quota is per-minute) ────────
