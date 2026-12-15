@@ -610,7 +610,7 @@ export default async function handler(req, res) {
     // { detected:false, providers:[], images:[] }. Table-driven — add a provider = one row.
     const UGC_PROVIDERS = [
       { name: 'yotpo',       sig: /yotpo\.com|yotpo-widget|yotpo-visual|data-yotpo|yapp-/i,                                             imgHost: /yotpo\.com|yotpocdn/i },
-      { name: 'flowbox',     sig: /getflowbox\.com|flowbox\.com|flowbox-flow|fb-flow|data-flow-key/i,                                    imgHost: /photoslurp\.com|getflowbox\.com/i },
+      { name: 'flowbox',     sig: /getflowbox\.com|flowbox\.com|connect\.getflowbox\.com|experience\.getflowbox\.com|flbx\.io|flowbox-flow|fb-flow|data-flow-key|window\.flowbox|flowbox\s*\(\s*['\"]init|flowboxTitle|flowboxSubtitle|flowboxFlowKey|feedKeyMediaCollection|js-flowbox|data-flowbox/i,                                    imgHost: /photoslurp\.com|getflowbox\.com|flbx\.io/i },
       { name: 'pixlee',      sig: /pixlee\.com|pixlee_container|data-pixlee/i,                                                           imgHost: /pixlee\.com/i },
       { name: 'bazaarvoice', sig: /bazaarvoice\.com|bvseo|bv-content|data-bv-/i,                                                         imgHost: /bazaarvoice\.com/i },
       { name: 'embedsocial', sig: /embedsocial\.com|embedsocialapp|embedsocial-hashtag/i,                                                imgHost: /embedsocial\.com|embedsocialapp|embedcdn/i },
@@ -718,6 +718,10 @@ export default async function handler(req, res) {
           console.log('UGC flowbox feed posts:', ugc.posts.length, '| with caption:', ugc.posts.filter(function (p) { return !!p.caption; }).length, '| key(s):', keys.length, '| locale:', locale || '(none)');
         } else {
           console.log('UGC flowbox: widget detected but feed returned no usable posts | key(s):', keys.length);
+          // Key not found in static HTML (likely tag-manager/runtime-injected) — don't
+          // surface an empty scanner. flowboxDebug still returns on the response for diagnosis.
+          ugc.providers = ugc.providers.filter(function (p) { return p !== 'flowbox'; });
+          ugc.detected = ugc.providers.length > 0;
         }
       } catch (e) { console.log('UGC flowbox fetch error:', e.message); }
     }
