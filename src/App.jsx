@@ -3827,11 +3827,19 @@ function RSAStudio() {
   const [hgScriptOptions, setHgScriptOptions] = useState(null);
   const [hgOptPicked, setHgOptPicked] = useState(null);       // {style, platform, script} of the chosen option (for the chip)
   const [hgOptCollapsed, setHgOptCollapsed] = useState(false); // true => the 3-option cards are collapsed, generate frame in view
+  const _tldLangName = function (u) { try { const h = new URL(String(u)).hostname.toLowerCase(); const tld = h.split('.').pop(); return ({ de: 'German', at: 'German', ch: 'German', dk: 'Danish', se: 'Swedish', no: 'Norwegian', fi: 'Finnish', nl: 'Dutch', be: 'Dutch', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', pl: 'Polish' })[tld] || null; } catch (_) { return null; } };
+  const _hgResolveLang = function () {
+    if (hgScriptLang === 'en') return 'English';
+    const pm = (pageMeta && pageMeta.language) || '';
+    if (pm && pm !== 'English') return pm;                               // real, non-default detection (e.g. Route 1)
+    const u = (pageMeta && pageMeta.url) || seqOriginUrl || hgGenProductImg || '';
+    return _tldLangName(u) || pm || 'English';                           // fall back to the URL's TLD (e.g. .de → German)
+  };
   const writeScript = async () => {
     const c = hgGenChar;
     setHgWriting(true); setHgGenErr('');
     try {
-      const lang = hgScriptLang === 'en' ? 'English' : (((pageMeta && pageMeta.language) || 'English'));
+      const lang = _hgResolveLang();
       const ctx = [pageMeta && pageMeta.title, pageMeta && pageMeta.metaDescription, pageMeta && pageMeta.brand, (c && c.name)].filter(Boolean).join(' — ').slice(0, 1500);
       const d = await fetch('/api/presenter-script', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: lang, style: hgScriptStyle, context: ctx, productUrl: (pageMeta && pageMeta.url) || seqOriginUrl || '', targetWords: Math.floor(14 * _wpsFor(_nameToIso(lang) || 'en')) }) }).then(r => r.json());
       if (d && d.script) setHgGenScript(d.script);
@@ -3842,7 +3850,7 @@ function RSAStudio() {
   const writeScriptOptions = async () => {
     setHgOptWriting(true); setHgGenErr(''); setHgScriptOptions(null); setHgOptPicked(null); setHgOptCollapsed(false);
     try {
-      const lang = hgScriptLang === 'en' ? 'English' : (((pageMeta && pageMeta.language) || 'English'));
+      const lang = _hgResolveLang();
       const ctx = [pageMeta && pageMeta.title, pageMeta && pageMeta.metaDescription, pageMeta && pageMeta.brand, (hgGenChar && hgGenChar.name)].filter(Boolean).join(' \u2014 ').slice(0, 1500);
       const d = await fetch('/api/presenter-script-options', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: lang, context: ctx, productUrl: (pageMeta && pageMeta.url) || seqOriginUrl || '', targetWords: Math.floor(14 * _wpsFor(_nameToIso(lang) || 'en')) }) }).then(r => r.json());
       if (d && Array.isArray(d.options) && d.options.length) setHgScriptOptions(d.options);
@@ -8015,7 +8023,7 @@ STRICT rules:
                       <div style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700, marginBottom: 4 }}>Product image URL</div>
                       <input value={hgGenProductImg} onChange={(e) => setHgGenProductImg(e.target.value)} placeholder="https://… packshot image" style={{ width: "100%", padding: "8px 10px", fontSize: 11.5, borderRadius: 8, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(0,0,0,0.25)", color: "#e2e8f0", marginBottom: 12 }} />
                       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                        <span style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700 }}>Script — spoken verbatim, in whatever language you write ({(pageMeta && pageMeta.language) || "English"})</span>
+                        <span style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700 }}>Script — spoken verbatim, in whatever language you write ({_hgResolveLang()})</span>
                         {hgOptPicked && hgOptCollapsed ? (() => { const _edited = !(hgGenScript && hgOptPicked.script && hgGenScript.trim() === hgOptPicked.script.trim()); return (
                           <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 9.5, fontWeight: 800, color: "#c4b5fd", background: "rgba(139,92,246,0.15)", border: "1px solid rgba(139,92,246,0.35)", borderRadius: 6, padding: "2px 4px 2px 8px", maxWidth: "70%" }}>
                             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>✨ {hgOptPicked.style}{hgOptPicked.platform ? (" · " + hgOptPicked.platform) : ""}{_edited ? " · edited" : ""}</span>
@@ -8032,7 +8040,7 @@ STRICT rules:
                           <option value="hook" style={{ background: "#0a0e1a" }}>Hook / question</option>
                         </select>
                         <select value={hgScriptLang} onChange={(e) => setHgScriptLang(e.target.value)} disabled={hgWriting || hgGenBusy} title="Language" style={{ padding: "7px 8px", fontSize: 11, borderRadius: 7, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(0,0,0,0.25)", color: "#e2e8f0" }}>
-                          <option value="auto" style={{ background: "#0a0e1a" }}>Auto ({(pageMeta && pageMeta.language) || "page language"})</option>
+                          <option value="auto" style={{ background: "#0a0e1a" }}>Auto ({_hgResolveLang()})</option>
                           <option value="en" style={{ background: "#0a0e1a" }}>English</option>
                         </select>
                         {(() => { const _l = _detectScriptLang(hgGenScript) || _nameToIso(pageMeta && pageMeta.language) || "en"; const _w = String(hgGenScript || "").trim().split(/\s+/).filter(Boolean).length; const _sRaw = _spokenEst(hgGenScript, _l); const _s = Math.round(_sRaw); const _n = Math.floor(HG_SWEET_MAX * _wpsFor(_l)); const _z = _hgZone(_sRaw); const _col = _z === "over" ? "#f87171" : _z === "good" ? "#34d399" : (_z === "short" || _z === "near") ? "#fbbf24" : "#5a6b80"; const _txt = _z === "empty" ? "~13s target · spoken" : _z === "over" ? (_s + "s too long: " + _w + " words. Reduce to max " + _n + " words.") : _z === "near" ? (_w + " words · ~" + _s + "s · near the 15s limit") : _z === "short" ? (_w + " words · ~" + _s + "s · a bit short — aim 12–14s") : (_w + " words · ~" + _s + "s · ✓ good length"); return <span style={{ marginLeft: "auto", fontSize: 9.5, fontWeight: (_z === "over" || _z === "good") ? 800 : 400, color: _col }}>{_txt}</span>; })()}
