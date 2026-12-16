@@ -3103,11 +3103,12 @@ function RSAStudio() {
         setFeedResult(null); setFeedSource(''); setFeedFilter('all'); setFeedSel({}); setFeedOpenGroup(null);
       }
     } catch (_) {}
-  }, [organization, orgIsLoaded, user?.id]);
+  }, [organization?.id, orgIsLoaded, user?.id]);
 
   // Staging safety net: restore the Outputs buffer for the matching account only (24h TTL, per-account key).
   useEffect(() => {
     if (!orgIsLoaded) return;
+    if (feedBatchBusy || feedSingleBusy) return; // never overwrite an in-flight batch's live (generating) outputs
     try {
       const raw = localStorage.getItem(_feedScopeKey('rsa_feed_outputs_v1'));
       const c = raw ? JSON.parse(raw) : null;
@@ -3118,7 +3119,7 @@ function RSAStudio() {
         setFeedOutputs({}); setFeedView('products');
       }
     } catch (_) {}
-  }, [organization, orgIsLoaded, user?.id]);
+  }, [organization?.id, orgIsLoaded, user?.id]);
 
   // Staging safety net: persist ready outputs on change (ready-only, transient flags stripped, cap 60).
   useEffect(() => {
@@ -3589,6 +3590,14 @@ function RSAStudio() {
     return m;
   })();
 
+  // Videos already in the Library (feed-sourced) — used so a ready output's Save button shows "✓ Saved"
+  // whether it was saved via the output's own Save button OR via open → view-mode → ★ (matched by video URL).
+  const feedSavedVideos = (() => {
+    const s = new Set();
+    (vaultItems || []).forEach(function (c) { if (c && c.inputSource === 'feed' && c.videoUrl) s.add(c.videoUrl); });
+    return s;
+  })();
+
   // Dismiss-on-view: load the per-account set of seen/dismissed completed-ad ids when the scope resolves/switches.
   useEffect(() => {
     if (!orgIsLoaded) return;
@@ -3597,7 +3606,7 @@ function RSAStudio() {
       const arr = raw ? JSON.parse(raw) : [];
       setFeedSeen(new Set(Array.isArray(arr) ? arr : []));
     } catch (_) { setFeedSeen(new Set()); }
-  }, [organization, orgIsLoaded, user?.id]);
+  }, [organization?.id, orgIsLoaded, user?.id]);
   const markFeedSeen = (id) => {
     if (!id) return;
     setFeedSeen(prev => {
@@ -3814,17 +3823,40 @@ function RSAStudio() {
   const [hgScriptLang, setHgScriptLang] = useState('auto');
   const [hgScriptStyle, setHgScriptStyle] = useState('product');
   const [hgWriting, setHgWriting] = useState(false);
+  const [hgOptWriting, setHgOptWriting] = useState(false);
+  const [hgScriptOptions, setHgScriptOptions] = useState(null);
+  const [hgOptPicked, setHgOptPicked] = useState(null);       // {style, platform, script} of the chosen option (for the chip)
+  const [hgOptCollapsed, setHgOptCollapsed] = useState(false); // true => the 3-option cards are collapsed, generate frame in view
+  const _tldLangName = function (u) { try { const h = new URL(String(u)).hostname.toLowerCase(); const tld = h.split('.').pop(); return ({ de: 'German', at: 'German', ch: 'German', dk: 'Danish', se: 'Swedish', no: 'Norwegian', fi: 'Finnish', nl: 'Dutch', be: 'Dutch', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', pl: 'Polish' })[tld] || null; } catch (_) { return null; } };
+  const _hgResolveLang = function () {
+    if (hgScriptLang === 'en') return 'English';
+    const pm = (pageMeta && pageMeta.language) || '';
+    if (pm && pm !== 'English') return pm;                               // real, non-default detection (e.g. Route 1)
+    const u = (pageMeta && pageMeta.url) || seqOriginUrl || hgGenProductImg || '';
+    return _tldLangName(u) || pm || 'English';                           // fall back to the URL's TLD (e.g. .de → German)
+  };
   const writeScript = async () => {
     const c = hgGenChar;
     setHgWriting(true); setHgGenErr('');
     try {
-      const lang = hgScriptLang === 'en' ? 'English' : (((pageMeta && pageMeta.language) || 'English'));
+      const lang = _hgResolveLang();
       const ctx = [pageMeta && pageMeta.title, pageMeta && pageMeta.metaDescription, pageMeta && pageMeta.brand, (c && c.name)].filter(Boolean).join(' — ').slice(0, 1500);
       const d = await fetch('/api/presenter-script', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: lang, style: hgScriptStyle, context: ctx, productUrl: (pageMeta && pageMeta.url) || seqOriginUrl || '', targetWords: Math.floor(14 * _wpsFor(_nameToIso(lang) || 'en')) }) }).then(r => r.json());
       if (d && d.script) setHgGenScript(d.script);
       else setHgGenErr((d && d.error) || 'Could not write a script.');
     } catch (_) { setHgGenErr('Could not write a script.'); }
     finally { setHgWriting(false); }
+  };
+  const writeScriptOptions = async () => {
+    setHgOptWriting(true); setHgGenErr(''); setHgScriptOptions(null); setHgOptPicked(null); setHgOptCollapsed(false);
+    try {
+      const lang = _hgResolveLang();
+      const ctx = [pageMeta && pageMeta.title, pageMeta && pageMeta.metaDescription, pageMeta && pageMeta.brand, (hgGenChar && hgGenChar.name)].filter(Boolean).join(' \u2014 ').slice(0, 1500);
+      const d = await fetch('/api/presenter-script-options', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: lang, context: ctx, productUrl: (pageMeta && pageMeta.url) || seqOriginUrl || '', targetWords: Math.floor(14 * _wpsFor(_nameToIso(lang) || 'en')) }) }).then(r => r.json());
+      if (d && Array.isArray(d.options) && d.options.length) setHgScriptOptions(d.options);
+      else setHgGenErr((d && d.error) || 'Could not write options.');
+    } catch (_) { setHgGenErr('Could not write options.'); }
+    finally { setHgOptWriting(false); }
   };
   const _hgDefaultProductImg = () => (
     (metaResult && (metaResult.heroProductImage || metaResult.imageUrl)) ||
@@ -3860,6 +3892,9 @@ function RSAStudio() {
   const HG_MAX_SPOKEN = 15.5;    // block if estimated speech exceeds this (keeps a tail so the last word isn't cut)
   const _wpsFor = function (iso) { return ({ da: 1, de: 1, sv: 1, no: 1, fi: 1, nl: 1 })[iso] ? 2.25 : 2.7; }; // Nordic/Germanic words run longer
   const _spokenEst = function (text, iso) { const w = String(text || '').trim().split(/\s+/).filter(Boolean).length; return w ? (w / _wpsFor(iso)) : 0; };
+  const HG_SWEET_MIN = 12;    // below this the avatar finishes early and stands silent to the end of the clip
+  const HG_SWEET_MAX = 14;    // above this we're nearing the ~15.5s cutoff where the spoken tail gets clipped
+  const _hgZone = function (s) { if (!s) return 'empty'; if (s < HG_SWEET_MIN) return 'short'; if (s <= HG_SWEET_MAX) return 'good'; if (s <= HG_MAX_SPOKEN) return 'near'; return 'over'; };
   const loadHgGenVoices = async () => {
     if (hgGenVoices && hgGenVoices.length) return hgGenVoices;
     try {
@@ -4148,6 +4183,26 @@ function RSAStudio() {
   const [seqPersonaOpen, setSeqPersonaOpen] = useState(false);
   const [seqMarket, setSeqMarket] = useState('auto');
   const [seqInteraction, setSeqInteraction] = useState('auto');
+  // Lifestyle Scene constant (api/scenes.js) — the locked "world" the sequence lives in.
+  const [seqScene, setSeqScene] = useState(null);                           // { sceneId, label } | null
+  const [seqSceneTightness, setSeqSceneTightness] = useState('consistent'); // locked | consistent | exploratory
+  const [seqSceneArea, setSeqSceneArea] = useState(null);                   // per-city area/landmark id | null
+  const [seqSceneTime, setSeqSceneTime] = useState(null);                   // day|golden|blue|night | null
+  const [seqSceneDensity, setSeqSceneDensity] = useState(null);             // busy|quiet | null
+  const [seqSceneTheme, setSeqSceneTheme] = useState(null);                 // selected theme id (UI grouping)
+  const [seqSceneOpen, setSeqSceneOpen] = useState('theme');                // which accordion level is expanded
+  const [seqSceneLib, setSeqSceneLib] = useState(null);                     // cached /api/scenes "list"
+  const loadSceneLib = async () => {
+    if (seqSceneLib) return seqSceneLib;
+    try { const d = await fetch('/api/scenes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'list' }) }).then(r => r.json()); if (d && d.ok) { setSeqSceneLib(d); return d; } } catch (_) {}
+    return null;
+  };
+  // Per-clip scene clauses (anchor + level-controlled beat) for N clips; null when no scene is set.
+  const resolveSceneClauses = async (clips) => {
+    if (!seqScene || !seqScene.sceneId) return null;
+    try { const d = await fetch('/api/scenes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'resolve', sceneId: seqScene.sceneId, tightness: seqSceneTightness, clips: clips, area: seqSceneArea || undefined, timeOfDay: seqSceneTime || undefined, density: seqSceneDensity || undefined }) }).then(r => r.json()); if (d && d.ok && Array.isArray(d.clauses)) return d.clauses; } catch (_) {}
+    return null;
+  };
   const [seqAutoBusy, setSeqAutoBusy] = useState(null);   // null | shot index | -1 (all)
   const [seqLastWriteKey, setSeqLastWriteKey] = useState(null); // settings snapshot at last Auto-write (stale nudge)
   const [seqShotMeta, setSeqShotMeta] = useState([]);      // per-shot { market, interactionMode } from the generator
@@ -4162,7 +4217,7 @@ function RSAStudio() {
     if (!_scope) { setSeqLastLead(null); return; }
     try { const s = localStorage.getItem('seq:lastLead:' + _scope); setSeqLastLead(s ? JSON.parse(s) : null); }
     catch (_) { setSeqLastLead(null); }
-  }, [organization, orgIsLoaded, user?.id]);
+  }, [organization?.id, orgIsLoaded, user?.id]);
   // ── Sequence → Meta video-story publish (isolated: only calls /api/meta-publish) ──
   const [seqPubOpen, setSeqPubOpen] = useState(false);     // publish panel open
   const [seqPubReturn, setSeqPubReturn] = useState(false); // showing an ad in the 3-ad viewer → offer "Back to publish"
@@ -4365,6 +4420,16 @@ function RSAStudio() {
       market: seqMarket === 'auto' ? undefined : seqMarket,
       interactionMode: seqInteraction === 'auto' ? undefined : seqInteraction,
       promo: seqPromo, ratio: seqRatio,
+      sceneLabel: (function () {
+        if (!seqScene || !seqScene.label) return undefined;
+        const _fams = (seqSceneLib && seqSceneLib.families) || [];
+        let _sel = null; for (let _fi = 0; _fi < _fams.length; _fi++) { const _m = (_fams[_fi].variations || []).find(function (v) { return v.id === seqScene.sceneId; }); if (_m) { _sel = _m; break; } }
+        const _lbl = function (list, id) { if (!list || !id) return ''; const m = list.find(function (o) { return o.id === id; }); return (m && m.label) || ''; };
+        const areaLbl = _lbl(_sel && _sel.areas, seqSceneArea);
+        const timeLbl = _lbl(seqSceneLib && seqSceneLib.times, seqSceneTime);
+        const densLbl = _lbl(seqSceneLib && seqSceneLib.densities, seqSceneDensity);
+        return [seqScene.label, areaLbl, timeLbl, densLbl].filter(Boolean).join(', ');
+      })(),
     };
   };
   const autoWriteShot = async (i) => {
@@ -4390,7 +4455,7 @@ function RSAStudio() {
       const ns = seqShots.slice(); const nm = seqShotMeta.slice();
       results.forEach(function (d, i) { if (d && d.shot && d.shot.prompt) { ns[i] = d.shot.prompt; nm[i] = { market: d.shot.market, interactionMode: d.shot.interactionMode }; } });
       setSeqShots(ns); setSeqShotMeta(nm);
-      setSeqLastWriteKey(seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0'));
+      setSeqLastWriteKey(seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0') + '|' + ((seqScene && seqScene.sceneId) || '') + '|' + (seqSceneArea || '') + '|' + (seqSceneTime || '') + '|' + (seqSceneDensity || ''));
       return ns;
     } catch (_) { setSeqErr('Auto-write failed — please try again.'); return seqShots.slice(); }
     finally { setSeqAutoBusy(null); }
@@ -4420,17 +4485,18 @@ function RSAStudio() {
     const api = eng === 'veo' ? '/api/veo' : eng === 'runway' ? '/api/runway' : '/api/kling';
     const lang = (pageMeta && pageMeta.language) || 'English';
     const IDENTITY = " Keep the exact same person as the reference image throughout — identical face, hairstyle, hair colour, skin tone, age and body. Do not restyle, replace or re-age them. End the clip on a clear, well-lit, front-facing shot of that same person's face.";
-    const mkBody = function (prompt) {
-      const full = prompt + IDENTITY;
+    const mkBody = function (prompt, sceneClause) {
+      const full = prompt + (sceneClause || '') + IDENTITY;
       return eng === 'runway' ? { imageUrl: modelImage, prompt: full, duration: 10, language: lang, brand: '', overlayIntro: '', overlayOutro: '' }
         : eng === 'veo' ? { imageUrl: modelImage, prompt: full, language: lang, audio: false }
         : { imageUrl: modelImage, storyboard: full, prompt: full, language: lang, brand: '', logoUrl: null, overlayIntro: '', overlayOutro: '' };
     };
+    const sceneClauses = await resolveSceneClauses(shots.length);
     setSeqResults(shots.map(function (p) { return { prompt: p, status: 'running', videoUrl: '' }; }));
     setTimeout(function () { try { if (seqResultsRef.current) seqResultsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {} }, 60);
     try {
-      const creates = await Promise.all(shots.map(function (p) {
-        return fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mkBody(p)) }).then(r => r.json()).then(function (d) {
+      const creates = await Promise.all(shots.map(function (p, i) {
+        return fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mkBody(p, sceneClauses && sceneClauses[i])) }).then(r => r.json()).then(function (d) {
           return { videoUrl: d.videoUrl || null, pollId: d.taskId || d.requestId || null, pollKey: d.taskId ? 'taskId' : 'requestId' };
         }).catch(function () { return { videoUrl: null, pollId: null, pollKey: 'taskId' }; });
       }));
@@ -4468,11 +4534,12 @@ function RSAStudio() {
     if (!shots.length) { setSeqErr('Could not write a storyboard — please try again.'); return; }
     setSeqBusy(true); setSeqErr(''); setSeqMsg('');
     const refs = [seqPersona.seedanceAssetUri].concat(seqProductUrl.trim() ? [seqProductUrl.trim()] : []);
+    const sceneClauses = await resolveSceneClauses(shots.length);
     setSeqResults(shots.map(function (p) { return { prompt: p, status: 'running', videoUrl: '' }; }));
     setTimeout(function () { try { if (seqResultsRef.current) seqResultsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {} }, 60);
     try {
-      const tasks = await Promise.all(shots.map(function (p) {
-        return fetch('/api/seedance-byteplus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create', imageUrls: refs, prompt: p, ratio: seqRatio, duration: seqDuration }) }).then(r => r.json()).then(function (d) { return d.taskId || null; });
+      const tasks = await Promise.all(shots.map(function (p, i) {
+        return fetch('/api/seedance-byteplus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create', imageUrls: refs, prompt: p + ((sceneClauses && sceneClauses[i]) ? sceneClauses[i] : ''), ratio: seqRatio, duration: seqDuration }) }).then(r => r.json()).then(function (d) { return d.taskId || null; });
       }));
       let done = false, tries = 0, lastPolled = [];
       while (!done && tries < 80) {
@@ -4505,7 +4572,7 @@ function RSAStudio() {
     try {
       const firstVid = (typeof videoUrlOverride === 'string' ? videoUrlOverride : null) || (seqResults.find(function (r) { return r.videoUrl; }) || {}).videoUrl || seqLeadVideo || null;
       const _leadName = seqNoPersona ? 'Model-image sequence' : (seqPersona.name ? (seqPersona.name + ' — sequence') : 'Ad template');
-      const body = { action: 'save', id: seqLeadId || undefined, name: seqName.trim() || _leadName, assetUri: seqNoPersona ? null : seqPersona.seedanceAssetUri, characterId: seqNoPersona ? ('none-lane:' + (seqNoneEngine || 'kling')) : (seqPersona.id || null), prompt: shots[0], shots: shots, garmentUrls: seqProductUrl.trim() ? [seqProductUrl.trim()] : [], landingUrl: String(seqOriginUrl || '').trim() || null, origin: (seqOriginMeta || seqOriginSnap) ? { meta: seqOriginMeta, url: String(seqOriginUrl || '').trim() || null, snap: seqOriginSnap } : null, ratio: seqRatio, duration: seqDuration, engine: seqNoPersona ? (seqNoneEngine || 'kling') : 'seedance-byteplus', thumbnailUrl: seqNoPersona ? (seqProductUrl.trim() || null) : (seqPersona.thumbnailUrl || seqPersona.seedImageUrl || null), lastVideoUrl: firstVid, shotObjectives: shotObjectives, promo: seqPromo };
+      const body = { action: 'save', id: seqLeadId || undefined, name: seqName.trim() || _leadName, assetUri: seqNoPersona ? null : seqPersona.seedanceAssetUri, characterId: seqNoPersona ? ('none-lane:' + (seqNoneEngine || 'kling')) : (seqPersona.id || null), prompt: shots[0], shots: shots, garmentUrls: seqProductUrl.trim() ? [seqProductUrl.trim()] : [], landingUrl: String(seqOriginUrl || '').trim() || null, origin: (seqOriginMeta || seqOriginSnap) ? { meta: seqOriginMeta, url: String(seqOriginUrl || '').trim() || null, snap: seqOriginSnap } : null, ratio: seqRatio, duration: seqDuration, engine: seqNoPersona ? (seqNoneEngine || 'kling') : 'seedance-byteplus', thumbnailUrl: seqNoPersona ? (seqProductUrl.trim() || null) : (seqPersona.thumbnailUrl || seqPersona.seedImageUrl || null), lastVideoUrl: firstVid, shotObjectives: shotObjectives, promo: seqPromo, sceneId: (seqScene && seqScene.sceneId) || null, sceneTightness: seqSceneTightness, sceneArea: seqSceneArea || null, sceneTime: seqSceneTime || null, sceneDensity: seqSceneDensity || null };
       const d = await fetch('/api/ad-templates', { method: 'POST', headers: await charAuthHeaders(), body: JSON.stringify(body) }).then(r => r.json());
       if (d && d.template) { if (seqTemplates !== null) loadSeqTemplates(); setSeqSaveOpen(false); loadSeqTemplate(d.template, { keepOrigin: true }); try { if (d.template.id && (seqOriginMeta || seqOriginSnap)) localStorage.setItem('seq:origin:' + d.template.id, JSON.stringify({ meta: seqOriginMeta, url: seqOriginUrl, snap: seqOriginSnap })); } catch (_) {} setSeqMsg(d.updated ? '✓ Lead updated.' : '✓ Lead saved — add the next ad with the + button.'); }
       else { setSeqErr(d && d.error ? ('Save failed: ' + d.error) : 'Save failed'); }
@@ -4542,6 +4609,7 @@ function RSAStudio() {
     setSeqActiveAd(null); setSeqSequenceAds([]); if (t.id) loadSequenceAds(t.id);
     setSeqProductUrl((t.garmentUrls && t.garmentUrls[0]) || '');
     setSeqRatio(t.ratio || '9:16'); setSeqDuration(t.duration || 10);
+    setSeqScene(t.sceneId ? { sceneId: t.sceneId, label: t.sceneLabel || t.sceneId } : null); setSeqSceneTightness(t.sceneTightness || 'consistent'); setSeqSceneArea(t.sceneArea || null); setSeqSceneTime(t.sceneTime || null); setSeqSceneDensity(t.sceneDensity || null); setSeqSceneTheme(t.sceneId ? String(t.sceneId).split(':')[0] : null);
     setSeqName(t.name || ''); setSeqResults([]); setSeqMsg('Loaded — adjust and regenerate.'); setSeqErr('');
     try { localStorage.setItem('seq:lastLead:' + (organization ? organization.id : (user?.id || '_')), JSON.stringify(t)); } catch (_) {} setSeqLastLead(t);
     try {
@@ -4600,7 +4668,7 @@ function RSAStudio() {
     if (it.id) { (async () => { try { const _res = await fetch('/api/creatives', { method: 'POST', headers: await vaultHeaders(), body: JSON.stringify({ action: 'get', id: it.id }) }); const _data = await _res.json().catch(() => ({})); if (_data && _data.creative) { const _o = rebuildFromCreative(_data.creative); setSeqOriginSnap(_o || null); setSeqOriginMeta((_o && _o.metaResult) || null); setSeqOriginUrl((_o && _o.url) || it.productUrl || ''); } } catch (_) {} })(); }
     const prod = it.productTitle ? (it.productTitle + ' ') : '';
     setSeqShots(['The woman from Image 1, wearing the ' + prod + 'product shown in Image 2, in a bright modern setting, turning to the camera with a relaxed, natural smile. Keep her face exactly as in Image 1. No on-screen text or captions or watermarks.']);
-    setSeqShotObjectives(['awareness']); setSeqPromo(false); setSeqShotMeta([]); setSeqLeadVideo(null); setSeqLeadId(null); setSeqBuildNext(false); setSeqSequenceAds([]); setSeqActiveAd(null);
+    setSeqShotObjectives(['awareness']); setSeqPromo(false); setSeqScene(null); setSeqSceneTightness('consistent'); setSeqSceneArea(null); setSeqSceneTime(null); setSeqSceneDensity(null); setSeqSceneTheme(null); setSeqSceneOpen('theme'); setSeqShotMeta([]); setSeqLeadVideo(null); setSeqLeadId(null); setSeqBuildNext(false); setSeqSequenceAds([]); setSeqActiveAd(null);
     setSeqResults([]); setSeqMsg(''); setSeqErr('');
     setSeqName(it.productTitle ? (it.productTitle + ' — persona') : '');
     setSeqPersona(null); setSeqNoPersona(false);
@@ -7229,11 +7297,83 @@ STRICT rules:
                   { id: 'market', label: 'Market', value: marketLabel, img: null, color: null },
                   { id: 'interaction', label: 'Interaction', value: interactionLabel, img: null, color: null },
                 ];
-                const toggle = (id) => setSeqSelector(seqSelector === id ? null : id);
+                const toggle = (id) => { if (id === 'scene' && !seqSceneLib) loadSceneLib(); setSeqSelector(seqSelector === id ? null : id); };
                 const boxBase = { cursor: "pointer", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.03)" };
                 const boxOn = { border: "2px solid #f59e0b", background: "rgba(245,158,11,0.12)" };
                 return (
                   <div style={{ marginBottom: 16 }}>
+                    {/* Sequence-level tier — the scene is one world shared by every clip */}
+                    <div style={{ marginBottom: 14, padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(139,92,246,0.35)", background: "rgba(139,92,246,0.06)" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 9, fontWeight: 800, color: "#c4b5fd", textTransform: "uppercase", letterSpacing: "0.06em" }}>Scene · one world, every clip</span>
+                        {(function () {
+                          const open = seqSelector === 'scene';
+                          return (
+                            <button onClick={() => toggle('scene')} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 14px", borderRadius: 12, cursor: "pointer", border: open ? "1px solid rgba(139,92,246,0.7)" : "1px solid rgba(255,255,255,0.16)", background: open ? "rgba(139,92,246,0.14)" : "rgba(255,255,255,0.03)", color: "#e2e8f0" }}>
+                              <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.15 }}>
+                                <span style={{ color: "#8ea2b8", fontWeight: 800, fontSize: 8.5, textTransform: "uppercase", letterSpacing: "0.04em" }}>Scene</span>
+                                <span style={{ color: "#e2e8f0", fontWeight: 800, fontSize: 12 }}>{seqScene ? (seqScene.label || 'Set') : 'None'}</span>
+                              </span>
+                              <span style={{ marginLeft: 2, width: 20, height: 20, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 900, lineHeight: 1, color: open ? "#140b2e" : "#c4b5fd", background: open ? "#8b5cf6" : "rgba(139,92,246,0.22)" }}>{open ? "–" : "+"}</span>
+                            </button>
+                          );
+                        })()}
+                      </div>
+                      {seqSelector === 'scene' ? (
+                        <div style={{ marginTop: 10, textAlign: "left" }}>
+                          {(function () {
+                            const fams = (seqSceneLib && seqSceneLib.families) || [];
+                            if (!fams.length) return <div style={{ textAlign: "center", fontSize: 11, color: "#9db0c7", padding: "8px 4px" }}>Loading scenes…</div>;
+                            const LEVELS = [{ id: 'locked', label: 'Locked' }, { id: 'consistent', label: 'Consistent' }, { id: 'exploratory', label: 'Exploratory' }];
+                            const themeId = seqSceneTheme || (seqScene ? String(seqScene.sceneId).split(':')[0] : null);
+                            const fam = fams.find(function (f) { return f.id === themeId; }) || null;
+                            const vars = fam ? fam.variations : [];
+                            const sel = vars.find(function (v) { return seqScene && v.id === seqScene.sceneId; }) || null;
+                            const areas = (sel && sel.areas) || [];
+                            const times = (seqSceneLib && seqSceneLib.times) || [];
+                            const dens = (seqSceneLib && seqSceneLib.densities) || [];
+                            const lbl = function (list, id) { const m = (list || []).find(function (o) { return o.id === id; }); return (m && m.label) || ''; };
+                            const row = function (key, label, value, opts, selId, onPick, optional) {
+                              const isOpen = seqSceneOpen === key;
+                              return (
+                                <div key={key} style={{ marginBottom: 7, border: "1px solid rgba(255,255,255,0.10)", borderRadius: 10, overflow: "hidden", background: "rgba(255,255,255,0.02)" }}>
+                                  <div onClick={() => setSeqSceneOpen(isOpen ? null : key)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", cursor: "pointer" }}>
+                                    <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: "0.05em", color: "#8ea2b8", textTransform: "uppercase", minWidth: 150 }}>{label}{optional ? <span style={{ color: "#5a6b80" }}> · optional</span> : null}</span>
+                                    <span style={{ fontSize: 12.5, fontWeight: 800, color: value ? "#e2e8f0" : "#5a6b80", flex: 1 }}>{value || 'Choose'}</span>
+                                    <span style={{ fontSize: 13, color: "#8ea2b8", transform: isOpen ? "rotate(180deg)" : "none", transition: "transform .15s" }}>&#9662;</span>
+                                  </div>
+                                  {isOpen ? (
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "2px 12px 12px" }}>
+                                      {opts.map(function (o) {
+                                        const on = selId === o.id;
+                                        return <button key={o.id} onClick={() => onPick(o)} style={{ padding: "7px 11px", borderRadius: 9, cursor: "pointer", fontSize: 11.5, fontWeight: 800, border: on ? "2px solid #8b5cf6" : "1px solid rgba(255,255,255,0.16)", background: on ? "rgba(139,92,246,0.16)" : "rgba(255,255,255,0.03)", color: on ? "#c4b5fd" : "#c7d2e0" }}>{o.label}</button>;
+                                      })}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              );
+                            };
+                            const onTheme = function (o) { if (o.id !== themeId) { setSeqSceneTheme(o.id); setSeqScene(null); setSeqSceneArea(null); setSeqSceneTime(null); setSeqSceneDensity(null); } setSeqSceneOpen('scene'); };
+                            const onScene = function (o) { const on = seqScene && seqScene.sceneId === o.id; if (on) { setSeqScene(null); setSeqSceneArea(null); setSeqSceneOpen('scene'); return; } setSeqScene({ sceneId: o.id, label: o.label }); setSeqSceneArea(null); setSeqSceneOpen(fam && fam.refine ? ((o.areas && o.areas.length) ? 'area' : 'time') : 'cons'); };
+                            const onArea = function (o) { setSeqSceneArea(seqSceneArea === o.id ? null : o.id); };
+                            const onTime = function (o) { setSeqSceneTime(seqSceneTime === o.id ? null : o.id); };
+                            const onStreet = function (o) { setSeqSceneDensity(seqSceneDensity === o.id ? null : o.id); };
+                            const onCons = function (o) { setSeqSceneTightness(o.id); };
+                            return (
+                              <>
+                                {row('theme', 'Theme', fam ? fam.label : '', fams, themeId, onTheme, false)}
+                                {fam ? row('scene', 'Scene', seqScene ? seqScene.label : '', vars, seqScene ? seqScene.sceneId : null, onScene, false) : null}
+                                {fam && fam.refine && areas.length ? row('area', 'Neighbourhood / landmark', lbl(areas, seqSceneArea), areas, seqSceneArea, onArea, true) : null}
+                                {fam && fam.refine && seqScene ? row('time', 'Time of day', lbl(times, seqSceneTime), times, seqSceneTime, onTime, true) : null}
+                                {fam && fam.refine && seqScene ? row('street', 'Street', lbl(dens, seqSceneDensity), dens, seqSceneDensity, onStreet, true) : null}
+                                {seqScene ? row('cons', 'Consistency', lbl(LEVELS, seqSceneTightness), LEVELS, seqSceneTightness, onCons, false) : null}
+                                {fam && fam.suit ? <div style={{ fontSize: 10, color: "#5a6b80", fontWeight: 600, padding: "3px 4px 0" }}>Best for {fam.suit}</div> : null}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      ) : null}
+                    </div>
                     <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 8 }}>
                       {pills.map(function (p) {
                         const open = seqSelector === p.id;
@@ -7257,7 +7397,7 @@ STRICT rules:
                         <span style={{ marginLeft: 2, width: 20, height: 20, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 900, lineHeight: 1, color: seqPromo ? "white" : "#f472b6", background: seqPromo ? "#ec4899" : "rgba(236,72,153,0.18)" }}>⍟</span>
                       </button>
                     </div>
-                    {seqSelector ? (
+                    {(seqSelector && seqSelector !== 'scene') ? (
                       <div style={{ marginTop: 12, padding: 12, borderRadius: 12, border: "1px solid rgba(255,255,255,0.5)", background: "rgba(255,255,255,0.02)", display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center" }}>
                         {seqSelector === 'persona' ? (
                           <>
@@ -7347,7 +7487,7 @@ STRICT rules:
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                 <span style={{ fontSize: 11, fontWeight: 800, color: "#fbbf24", textTransform: "uppercase", letterSpacing: "0.05em" }}>Storyboard <span style={{ color: "#5a6b80", fontWeight: 600 }}>· one clip each</span></span>
                 {(() => {
-                  const _curKey = seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0');
+                  const _curKey = seqMarket + '|' + seqInteraction + '|' + (Array.isArray(seqShotObjectives) ? seqShotObjectives.join(',') : '') + '|' + (seqPromo ? '1' : '0') + '|' + ((seqScene && seqScene.sceneId) || '') + '|' + (seqSceneArea || '') + '|' + (seqSceneTime || '') + '|' + (seqSceneDensity || '');
                   const _stale = seqLastWriteKey !== null && seqLastWriteKey !== _curKey && seqShots.some(function (s) { return String(s || '').trim(); });
                   return <button onClick={autoWriteAll} disabled={seqAutoBusy !== null} title={_stale ? "Settings changed since the last write — re-write the storyboard to match" : "Auto-write every clip from its objective"} style={{ padding: "5px 12px", fontSize: 10.5, fontWeight: 800, borderRadius: 7, border: "none", cursor: seqAutoBusy !== null ? "default" : "pointer", background: seqAutoBusy !== null ? "rgba(139,92,246,0.4)" : (_stale ? "linear-gradient(135deg,#f59e0b,#ef4444)" : "linear-gradient(135deg,#8b5cf6,#6366f1)"), color: "white" }}>{seqAutoBusy === -1 ? "⟳ Writing…" : (_stale ? "↻ Re-write storyboard" : "✨ Auto-write all")}</button>;
                 })()}
@@ -7367,7 +7507,7 @@ STRICT rules:
                     {meta ? (
                       <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 8.5, color: "#5a6b80", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>Inferred</span>
-                        <span style={{ padding: "1px 7px", fontSize: 9, fontWeight: 700, borderRadius: 999, background: "rgba(56,189,248,0.14)", color: "#7dd3fc", border: "1px solid rgba(56,189,248,0.4)" }}>{meta.market === 'default' ? 'neutral scene' : (meta.market + ' scene')}</span>
+                        <span style={{ padding: "1px 7px", fontSize: 9, fontWeight: 700, borderRadius: 999, background: "rgba(56,189,248,0.14)", color: "#7dd3fc", border: "1px solid rgba(56,189,248,0.4)" }}>{seqScene ? seqScene.label : (meta.market === 'default' ? 'neutral scene' : (meta.market + ' scene'))}</span>
                         {meta.interactionMode ? <span style={{ padding: "1px 7px", fontSize: 9, fontWeight: 700, borderRadius: 999, background: "rgba(167,139,250,0.14)", color: "#c4b5fd", border: "1px solid rgba(167,139,250,0.4)" }}>{meta.interactionMode} mode</span> : null}
                       </div>
                     ) : null}
@@ -7512,7 +7652,7 @@ STRICT rules:
                           </div>
                           {isReady ? (
                             <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 10px 10px" }}>
-                              <button onClick={() => approveFeedOutput(o)} disabled={o.approving || o.approved} style={{ width: "100%", padding: "6px 8px", fontSize: 11, fontWeight: 800, borderRadius: 7, border: "none", cursor: (o.approving || o.approved) ? "default" : "pointer", background: o.approved ? "rgba(45,212,191,0.15)" : (o.approving ? "rgba(45,212,191,0.4)" : "linear-gradient(135deg,#2dd4bf,#10b981)"), color: o.approved ? "#5eead4" : "#06281f", whiteSpace: "nowrap" }}>{o.approved ? '✓ Saved' : (o.approving ? 'Saving…' : 'Save')}</button>
+                              {(() => { const _sv = o.approved || (o.videoUrl && feedSavedVideos.has(o.videoUrl)); return (<button onClick={() => approveFeedOutput(o)} disabled={o.approving || _sv} style={{ width: "100%", padding: "6px 8px", fontSize: 11, fontWeight: 800, borderRadius: 7, border: "none", cursor: (o.approving || _sv) ? "default" : "pointer", background: _sv ? "rgba(45,212,191,0.15)" : (o.approving ? "rgba(45,212,191,0.4)" : "linear-gradient(135deg,#2dd4bf,#10b981)"), color: _sv ? "#5eead4" : "#06281f", whiteSpace: "nowrap" }}>{_sv ? '✓ Saved' : (o.approving ? 'Saving…' : 'Save')}</button>); })()}
                               {o.approved ? <button onClick={() => { setFeedOpen(false); openVault(); }} style={{ width: "100%", padding: "6px 8px", fontSize: 11, fontWeight: 800, borderRadius: 7, border: "1px solid rgba(99,102,241,0.5)", cursor: "pointer", background: "rgba(99,102,241,0.12)", color: "#a5b4fc", whiteSpace: "nowrap" }}>📚 View in library</button> : null}
                             </div>
                           ) : null}
@@ -7882,20 +8022,59 @@ STRICT rules:
                       </div>
                       <div style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700, marginBottom: 4 }}>Product image URL</div>
                       <input value={hgGenProductImg} onChange={(e) => setHgGenProductImg(e.target.value)} placeholder="https://… packshot image" style={{ width: "100%", padding: "8px 10px", fontSize: 11.5, borderRadius: 8, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(0,0,0,0.25)", color: "#e2e8f0", marginBottom: 12 }} />
-                      <div style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700, marginBottom: 4 }}>Script — spoken verbatim, in whatever language you write ({(pageMeta && pageMeta.language) || "English"})</div>
-                      <textarea value={hgGenScript} onChange={(e) => setHgGenScript(e.target.value)} rows={4} placeholder="Write your own, or hit ✨ Write script" style={{ width: "100%", padding: "8px 10px", fontSize: 11.5, borderRadius: 8, border: (_spokenEst(hgGenScript, (_detectScriptLang(hgGenScript) || _nameToIso(pageMeta && pageMeta.language) || 'en')) > HG_MAX_SPOKEN ? "1px solid #f87171" : "1px solid rgba(255,255,255,0.12)"), background: "rgba(0,0,0,0.25)", color: "#e2e8f0", resize: "vertical", marginBottom: 8 }} />
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                        <span style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700 }}>Script — spoken verbatim, in whatever language you write ({_hgResolveLang()})</span>
+                        {hgOptPicked && hgOptCollapsed ? (() => { const _edited = !(hgGenScript && hgOptPicked.script && hgGenScript.trim() === hgOptPicked.script.trim()); return (
+                          <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 9.5, fontWeight: 800, color: "#c4b5fd", background: "rgba(139,92,246,0.15)", border: "1px solid rgba(139,92,246,0.35)", borderRadius: 6, padding: "2px 4px 2px 8px", maxWidth: "70%" }}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>✨ {hgOptPicked.style}{hgOptPicked.platform ? (" · " + hgOptPicked.platform) : ""}{_edited ? " · edited" : ""}</span>
+                            <span onClick={() => setHgOptCollapsed(false)} title="Change selection — show the 3 options again" style={{ flexShrink: 0, cursor: "pointer", color: "#a5b4fc", borderLeft: "1px solid rgba(139,92,246,0.35)", padding: "0 2px 0 6px" }}>change ⇄</span>
+                          </span>
+                        ); })() : null}
+                      </div>
+                      <textarea value={hgGenScript} onChange={(e) => setHgGenScript(e.target.value)} rows={4} placeholder="Write your own, or hit ✨ Write script" style={{ width: "100%", padding: "8px 10px", fontSize: 11.5, borderRadius: 8, border: (() => { const _z = _hgZone(_spokenEst(hgGenScript, (_detectScriptLang(hgGenScript) || _nameToIso(pageMeta && pageMeta.language) || 'en'))); return _z === "over" ? "1px solid #f87171" : _z === "good" ? "1px solid rgba(52,211,153,0.6)" : (_z === "short" || _z === "near") ? "1px solid rgba(251,191,36,0.5)" : "1px solid rgba(255,255,255,0.12)"; })(), background: "rgba(0,0,0,0.25)", color: "#e2e8f0", resize: "vertical", marginBottom: 8 }} />
                       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
                         <button onClick={writeScript} disabled={hgWriting || hgGenBusy} style={{ padding: "7px 12px", fontSize: 11, fontWeight: 800, borderRadius: 7, border: "none", cursor: (hgWriting || hgGenBusy) ? "default" : "pointer", background: hgWriting ? "rgba(139,92,246,0.4)" : "linear-gradient(135deg,#8b5cf6,#6366f1)", color: "white", whiteSpace: "nowrap" }}>{hgWriting ? "⟳ Writing…" : "✨ Write script"}</button>
+                        <button onClick={writeScriptOptions} disabled={hgOptWriting || hgWriting || hgGenBusy} title="Generate 3 influencer-style options" style={{ padding: "7px 12px", fontSize: 11, fontWeight: 800, borderRadius: 7, border: "1px solid rgba(139,92,246,0.5)", cursor: (hgOptWriting || hgWriting || hgGenBusy) ? "default" : "pointer", background: hgOptWriting ? "rgba(139,92,246,0.25)" : "rgba(139,92,246,0.12)", color: "#c4b5fd", whiteSpace: "nowrap" }}>{hgOptWriting ? "⟳ Writing 3…" : "✨ Write 3 options"}</button>
                         <select value={hgScriptStyle} onChange={(e) => setHgScriptStyle(e.target.value)} disabled={hgWriting || hgGenBusy} title="Script angle" style={{ padding: "7px 8px", fontSize: 11, borderRadius: 7, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(0,0,0,0.25)", color: "#e2e8f0" }}>
                           <option value="product" style={{ background: "#0a0e1a" }}>Product style</option>
                           <option value="hook" style={{ background: "#0a0e1a" }}>Hook / question</option>
                         </select>
                         <select value={hgScriptLang} onChange={(e) => setHgScriptLang(e.target.value)} disabled={hgWriting || hgGenBusy} title="Language" style={{ padding: "7px 8px", fontSize: 11, borderRadius: 7, border: "1px solid rgba(255,255,255,0.12)", background: "rgba(0,0,0,0.25)", color: "#e2e8f0" }}>
-                          <option value="auto" style={{ background: "#0a0e1a" }}>Auto ({(pageMeta && pageMeta.language) || "page language"})</option>
+                          <option value="auto" style={{ background: "#0a0e1a" }}>Auto ({_hgResolveLang()})</option>
                           <option value="en" style={{ background: "#0a0e1a" }}>English</option>
                         </select>
-                        {(() => { const _l = _detectScriptLang(hgGenScript) || _nameToIso(pageMeta && pageMeta.language) || 'en'; const _w = String(hgGenScript || '').trim().split(/\s+/).filter(Boolean).length; const _s = Math.round(_spokenEst(hgGenScript, _l)); const _n = Math.floor(14 * _wpsFor(_l)); const _over = _s > HG_MAX_SPOKEN; const _warn = _s > 14 && !_over; const _txt = !_w ? "~14s · spoken" : (_over ? (_s + "s too long: " + _w + " words. Please reduce text to max " + _n + " words.") : (_w + " words · ~" + _s + "s spoken")); return <span style={{ marginLeft: "auto", fontSize: 9.5, fontWeight: _over ? 800 : 400, color: _over ? "#f87171" : (_warn ? "#fbbf24" : "#5a6b80") }}>{_txt}</span>; })()}
+                        {(() => { const _l = _detectScriptLang(hgGenScript) || _nameToIso(pageMeta && pageMeta.language) || "en"; const _w = String(hgGenScript || "").trim().split(/\s+/).filter(Boolean).length; const _sRaw = _spokenEst(hgGenScript, _l); const _s = Math.round(_sRaw); const _n = Math.floor(HG_SWEET_MAX * _wpsFor(_l)); const _z = _hgZone(_sRaw); const _col = _z === "over" ? "#f87171" : _z === "good" ? "#34d399" : (_z === "short" || _z === "near") ? "#fbbf24" : "#5a6b80"; const _txt = _z === "empty" ? "~13s target · spoken" : _z === "over" ? (_s + "s too long: " + _w + " words. Reduce to max " + _n + " words.") : _z === "near" ? (_w + " words · ~" + _s + "s · near the 15s limit") : _z === "short" ? (_w + " words · ~" + _s + "s · a bit short — aim 12–14s") : (_w + " words · ~" + _s + "s · ✓ good length"); return <span style={{ marginLeft: "auto", fontSize: 9.5, fontWeight: (_z === "over" || _z === "good") ? 800 : 400, color: _col }}>{_txt}</span>; })()}
                       </div>
+                      {hgScriptOptions && hgScriptOptions.length && !hgOptCollapsed ? (
+                        <div style={{ marginBottom: 12 }}>
+                          <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
+                            <span style={{ fontSize: 10, color: "#7e92a8", fontWeight: 700 }}>3 options · pick one to load it as your script</span>
+                            <span onClick={() => setHgScriptOptions(null)} style={{ marginLeft: "auto", fontSize: 10, color: "#7e92a8", cursor: "pointer" }}>dismiss ✕</span>
+                          </div>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                            {hgScriptOptions.map(function (opt, i) {
+                              const used = hgGenScript && opt.script && hgGenScript.trim() === opt.script.trim();
+                              return (
+                                <div key={i} style={{ border: used ? "1px solid rgba(139,92,246,0.6)" : "1px solid rgba(255,255,255,0.10)", borderRadius: 10, background: used ? "rgba(139,92,246,0.08)" : "rgba(0,0,0,0.25)", padding: "10px 11px" }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+                                    <span style={{ fontSize: 11.5, fontWeight: 800, color: "#e2e8f0" }}>{opt.style}</span>
+                                    {opt.platform ? <span style={{ fontSize: 9.5, fontWeight: 800, color: "#c4b5fd", background: "rgba(139,92,246,0.15)", border: "1px solid rgba(139,92,246,0.35)", borderRadius: 6, padding: "2px 7px" }}>{opt.platform}</span> : null}
+                                    <span style={{ marginLeft: "auto", fontSize: 9, color: "#5a6b80" }}>{opt.words ? (opt.words + " words") : ""}</span>
+                                  </div>
+                                  <div style={{ fontSize: 11.5, color: "#c7d2e0", lineHeight: 1.5, whiteSpace: "pre-wrap", marginBottom: (opt.hashtags && opt.hashtags.length) ? 6 : 8 }}>{opt.script}</div>
+                                  {opt.hashtags && opt.hashtags.length ? (
+                                    <div style={{ fontSize: 10, color: "#7e92a8", marginBottom: 8, wordBreak: "break-word" }}>{opt.hashtags.map(function (h) { return "#" + h; }).join("  ")}</div>
+                                  ) : null}
+                                  <div style={{ display: "flex", gap: 8 }}>
+                                    <button onClick={() => { setHgGenScript(opt.script); setHgOptPicked({ style: opt.style, platform: opt.platform, script: opt.script }); setHgOptCollapsed(true); }} style={{ padding: "6px 12px", fontSize: 10.5, fontWeight: 800, borderRadius: 7, border: "none", cursor: "pointer", background: used ? "rgba(16,185,129,0.25)" : "linear-gradient(135deg,#8b5cf6,#6366f1)", color: "white", whiteSpace: "nowrap" }}>{used ? "✓ In use" : "Use this script"}</button>
+                                    {opt.hashtags && opt.hashtags.length ? <button onClick={() => { try { navigator.clipboard.writeText(opt.hashtags.map(function (h) { return "#" + h; }).join(" ")); } catch (_) {} }} style={{ padding: "6px 10px", fontSize: 10.5, fontWeight: 800, borderRadius: 7, border: "1px solid rgba(255,255,255,0.16)", cursor: "pointer", background: "transparent", color: "#c7d2e0", whiteSpace: "nowrap" }}>Copy hashtags</button> : null}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
                       <div onClick={() => setHgVoiceOpen(!hgVoiceOpen)} style={{ display: "flex", alignItems: "center", cursor: "pointer", fontSize: 10, color: "#7e92a8", fontWeight: 700, marginBottom: hgVoiceOpen ? 4 : 14 }}>
                         <span>Voice: {(_sel && _sel.name) || "auto-matched to avatar"}{_g ? (" · " + _g) : ""}</span>
                         <span style={{ marginLeft: "auto", color: "#a5b4fc" }}>{hgVoiceOpen ? "hide ▲" : "change ▾"}</span>

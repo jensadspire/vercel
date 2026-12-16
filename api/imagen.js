@@ -117,7 +117,7 @@ export default async function handler(req, res) {
     // Text only: generate model
     const model = (hasReference || isRemix)
       ? 'imagen-3.0-capability-001'
-      : 'imagen-3.0-generate-001';
+      : 'imagen-4.0-generate-001';
 
     const instance = { prompt };
 
@@ -181,7 +181,7 @@ export default async function handler(req, res) {
       if (hasReference && imagenData.error) {
         console.log('Capability model failed, falling back to generate model');
         const fallbackRes = await fetch(
-          `https://us-central1-aiplatform.googleapis.com/v1/projects/${projectId}/locations/us-central1/publishers/google/models/imagen-3.0-generate-001:predict`,
+          `https://us-central1-aiplatform.googleapis.com/v1/projects/${projectId}/locations/us-central1/publishers/google/models/imagen-4.0-generate-001:predict`,
           {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },

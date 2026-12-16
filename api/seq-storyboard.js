@@ -152,6 +152,8 @@ export function buildShot(ctx, objectiveId) {
   const objId = OBJECTIVE_RECIPES[objectiveId] ? objectiveId : 'awareness';
   const rec = OBJECTIVE_RECIPES[objId];
   const market = resolveMarket(ctx);
+  const sceneLabel = ctx.sceneLabel ? String(ctx.sceneLabel).trim() : '';
+  const backdrop = sceneLabel || market.scene;
   const usePersona = ctx.usePersona !== false;
   const ratio = ctx.ratio || '9:16';
   const subject = (ctx.persona && ctx.persona.subject) || 'person';
@@ -164,7 +166,7 @@ export function buildShot(ctx, objectiveId) {
   if (usePersona) {
     const parts = ['The ' + subject + ' from Image 1'];
     if (hasProduct) parts.push(INTERACTIONS[mode].clause(title));
-    parts.push('in ' + market.scene);
+    parts.push('in ' + backdrop);
     parts.push(rec.personaAction);
     parts.push(rec.mood + ' mood');
     parts.push(rec.camera);
@@ -172,7 +174,7 @@ export function buildShot(ctx, objectiveId) {
     prompt = parts.join(', ') + '. Keep ' + poss + ' face exactly as in Image 1' + (hasProduct ? ' and the product exactly as in Image 2' : '') + '. ' + NOTEXT;
   } else {
     const parts = ['A cinematic product showcase of the ' + title + (hasProduct ? ' from Image 2' : '')];
-    parts.push('in ' + market.scene);
+    parts.push('in ' + backdrop);
     parts.push(rec.productAction);
     parts.push(rec.mood + ' mood');
     parts.push(rec.camera);
@@ -180,13 +182,13 @@ export function buildShot(ctx, objectiveId) {
     prompt = parts.join(', ') + '.' + (hasProduct ? ' Keep the product exactly as in Image 2.' : '') + ' ' + NOTEXT;
   }
 
-  const notes = [rec.label, market.key !== 'default' ? (market.key + ' scene') : 'neutral scene', hasProduct ? (mode + ' mode') : 'no product', usePersona ? ('persona: ' + ((ctx.persona && ctx.persona.name) || subject)) : 'product-only'].join(' · ');
+  const notes = [rec.label, sceneLabel ? (sceneLabel + ' scene') : (market.key !== 'default' ? (market.key + ' scene') : 'neutral scene'), hasProduct ? (mode + ' mode') : 'no product', usePersona ? ('persona: ' + ((ctx.persona && ctx.persona.name) || subject)) : 'product-only'].join(' · ');
 
   return {
     objective: objId,
     label: rec.label,
     prompt: prompt,
-    scene: market.scene,
+    scene: backdrop,
     market: market.key,
     interactionMode: hasProduct ? mode : null,
     usePersona: usePersona,

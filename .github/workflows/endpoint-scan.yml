@@ -1,0 +1,59 @@
+name: Endpoint Scan — API deprecation watch
+
+# Runs on the 1st and 15th at 07:00 UTC (bi-weekly). Adjust cron below if needed.
+#   "0 7 1,15 * *" = 07:00 UTC on the 1st and the 15th of every month
+# Also runnable on demand from the Actions tab (workflow_dispatch).
+#
+# NOTE: GitHub only fires SCHEDULED runs from the repository's DEFAULT branch.
+# While this file lives only on new-ui, use "Run workflow" (workflow_dispatch) to
+# run it manually — it checks out new-ui and commits the report there. Automatic
+# bi-weekly runs begin once this file reaches the default branch via your normal
+# new-ui -> production promotion.
+on:
+  schedule:
+    - cron: '0 7 1,15 * *'
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: 'Run the active liveness probe (needs vendor API-key secrets). Leave off for passive-only.'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    # Needed so the "Commit report" step can push endpoint-scan/reports/ back to the repo.
+    permissions:
+      contents: write
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run endpoint scan
+        env:
+          # Active probe is OFF by default. To enable later, flip the dispatch input
+          # (or set ENDPOINT_SCAN_PROBE=1 here) AND add the vendor API keys as repo
+          # secrets — only HeyGen has a safe read probe wired in registry.mjs today.
+          ENDPOINT_SCAN_PROBE: ${{ github.event.inputs.probe == 'true' && '1' || '0' }}
+          HEYGEN_API_KEY: ${{ secrets.HEYGEN_API_KEY }}
+        run: node endpoint-scan/scan.mjs
+
+      - name: Commit report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain endpoint-scan/reports/)" ]; then
+            git add endpoint-scan/reports/
+            git commit -m "Endpoint scan: $(date -u +%Y-%m-%d) [skip ci]"
+            git push
+          else
+            echo "No report changes to commit."
+          fi
